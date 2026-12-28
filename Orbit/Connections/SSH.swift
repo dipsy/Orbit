@@ -94,6 +94,11 @@ final class SSHConnection {
         return (child, parent)
     }
 
+    func chatLink(for workspace: UUID, deliver: @escaping (ChatLink.Event) -> Void) throws -> ChatLink {
+        guard workspaceMode, !closed, let parent, parent.isActive else { throw WorkspaceError.unavailable }
+        return ChatLink(parent: parent, workspace: workspace, deliver: deliver)
+    }
+
     func fileChannel() async throws -> SFTP {
         guard workspaceMode, !closed, let parent, parent.isActive else { throw WorkspaceError.unavailable }
         return try await SFTP.connect(parent)

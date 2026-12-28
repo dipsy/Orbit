@@ -57,7 +57,7 @@ struct ProjectPanel: View {
                 if let terminal = desk.terminal, let board = terminal.workspaces {
                     @Bindable var current = terminal
                     if let console = terminal.console {
-                        TerminalScreen(session: terminal, console: console).id(ObjectIdentifier(console))
+                        SessionConsole(session: terminal, console: console).id(ObjectIdentifier(console))
                             .problem($current.notice)
                     } else { SSHWorkspacesView(session: terminal, board: board) }
                 } else { ProgressView() }

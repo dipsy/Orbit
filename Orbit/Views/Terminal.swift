@@ -15,6 +15,7 @@ private struct TerminalSurface: UIViewRepresentable {
 struct TerminalScreen: View {
     let session: Session
     let console: Console
+    var showChat: (() -> Void)?
     @AppStorage("terminalTheme") private var theme = TerminalTheme.graphite
     @AppStorage("terminalFont") var size = 14
     @State var appearance = false

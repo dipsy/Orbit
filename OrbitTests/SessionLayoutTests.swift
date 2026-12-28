@@ -40,6 +40,10 @@ extension LoopbackTests {
         board.create(name: "Fold check", kind: .agent, plan: plan)
         try await until("Tern didn't attach") { board.attached && tern.console != nil }
         let agent = try XCTUnwrap(tern.console)
+        let chat = try XCTUnwrap(board.chat)
+        XCTAssertFalse(chat.terminal)
+        // Mount the PTY before checking its grid at each size.
+        chat.terminal = true
         let workspace = try XCTUnwrap(board.selection)
         var windows = [UIWindow]()
         defer { windows.forEach { $0.isHidden = true } }

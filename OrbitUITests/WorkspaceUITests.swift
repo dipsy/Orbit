@@ -40,6 +40,8 @@ extension OrbitUITests {
     }
 
     func testTernWorkspacesAndScreenHandoff() async throws {
+        // Restore a known orientation after rotating through the workspace layouts.
+        if XCUIDevice.shared.orientation == .unknown { XCUIDevice.shared.orientation = .portrait }
         try open(true)
         XCTAssertTrue(app.buttons["connection.Studio"].waitForExistence(timeout: 6))
         snapshot("Mac library")
@@ -60,6 +62,8 @@ extension OrbitUITests {
         snapshot("OMP")
         app.buttons["startWorkspace"].tap()
         XCTAssertTrue(app.buttons["Back to workspaces"].waitForExistence(timeout: 8))
+        app.buttons["chatTerminal"].tap()
+        XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 6))
         try await resizeSession("Workspace", control: "Back to workspaces")
         app.buttons["Keyboard"].tap()
         app.typeText("size\n")
@@ -69,13 +73,17 @@ extension OrbitUITests {
         XCTAssertTrue(workspace.waitForExistence(timeout: 5))
         snapshot("Running workspaces")
         workspace.tap()
+        XCTAssertTrue(app.buttons["chatTerminal"].waitForExistence(timeout: 6))
+        app.buttons["chatTerminal"].tap()
         XCTAssertTrue(app.buttons["Show in Tern on Mac"].waitForExistence(timeout: 6))
         app.buttons["Show in Tern on Mac"].tap()
         signInToScreen(trusted: true)
         XCTAssertTrue(app.buttons["Session controls"].waitForExistence(timeout: 8))
         app.buttons["Session controls"].tap()
-        XCTAssertTrue(app.buttons["toWorkspaces"].waitForExistence(timeout: 3))
-        app.buttons["toWorkspaces"].tap()
+        let returnToWorkspace = app.buttons["toWorkspaces"]
+        XCTAssertTrue(app.navigationBars["Session controls"].waitForExistence(timeout: 5))
+        revealEditorField(returnToWorkspace)
+        returnToWorkspace.tap()
         XCTAssertTrue(app.buttons["Back to workspaces"].waitForExistence(timeout: 6))
         app.buttons["Back to workspaces"].tap()
         app.buttons["Disconnect"].tap()

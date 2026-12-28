@@ -3,7 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 mkdir -p .build
 python3 Tools/setup.py
-ORBIT_FIXTURE_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_hex(4))')"
+# Keep the disposable VNC and SSH password on one simulator keyboard layout.
+ORBIT_FIXTURE_PASSWORD="$(python3 -c 'import secrets; print(10000000 + secrets.randbelow(90000000))')"
 export ORBIT_FIXTURE_PASSWORD
 export TEST_RUNNER_ORBIT_FIXTURE_PASSWORD="$ORBIT_FIXTURE_PASSWORD"
 export TEST_RUNNER_ORBIT_FIXTURE_WIDE="${ORBIT_FIXTURE_WIDE:-0}"

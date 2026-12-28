@@ -38,6 +38,10 @@
 	<string>Unlock saved logins and protect your remote sessions.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Orbit uses your local network to find and connect to Macs you choose.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Orbit использует микрофон только при диктовке сообщения в чате OMP.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Orbit распознаёт речь на устройстве, чтобы заполнить черновик в чате OMP.</string>
 	<key>NSUserActivityTypes</key>
 	<array>
 		<string>app.orbit.macremote.continue</string>

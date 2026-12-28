@@ -55,6 +55,7 @@ final class Workspaces {
     private(set) var busy: Operation?
     private(set) var selection: Workspace?
     private(set) var attached = false
+    private(set) var chat: ChatStore?
     var message: String?
     var modelError: String?
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -69,6 +70,8 @@ final class Workspaces {
 
     func connect(_ connection: SSHConnection, username: String) {
         if self.username != username {
+            chat?.pause()
+            chat = nil
             resumeID = nil
             records = []
         }
@@ -78,6 +81,7 @@ final class Workspaces {
     }
 
     func offline() {
+        chat?.pause()
         if let selection { resumeID = selection.id }
         pending?.cancel()
         pending = nil
@@ -223,6 +227,10 @@ final class Workspaces {
     private func attach(_ workspace: Workspace, _ connection: SSHConnection) throws {
         guard records.contains(workspace), workspace.username == username else { throw WorkspaceError.missing }
         try connection.attach(workspace.target)
+        if chat?.workspace.id != workspace.id {
+            chat?.pause()
+            chat = workspace.kind == .agent ? ChatStore(workspace: workspace) : nil
+        }
         selection = workspace
         busy = .attaching
         attached = false
@@ -234,6 +242,8 @@ final class Workspaces {
     }
 
     func detach() {
+        chat?.pause()
+        chat = nil
         let interrupted = busy == .attaching
         ssh?.detach()
         selection = nil

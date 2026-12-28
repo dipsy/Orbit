@@ -94,7 +94,8 @@ struct SessionView: View {
         securedPanes.tint(.action)
         .sessionContinuity(model)
         .overlay {
-            if model.phase == .connected, model.desktop != nil || model.console != nil {
+            if model.phase == .connected, model.desktop != nil || model.console != nil,
+               model.workspaces?.chat?.terminal != false {
                 DockedKeyboardBackground()
                     .ignoresSafeArea().allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -187,7 +188,7 @@ struct SessionView: View {
 
     @ViewBuilder private var sessionContent: some View {
         if let console = model.console, model.phase == .connected || model.phase == .ended || isTerminalLoss {
-            TerminalScreen(session: model, console: console).id(ObjectIdentifier(console))
+            SessionConsole(session: model, console: console).id(ObjectIdentifier(console))
         } else if model.phase == .connected && model.directoryResponse != nil {
             VStack(spacing: 20) {
                 ProgressView("Reading Tailscale devices…")

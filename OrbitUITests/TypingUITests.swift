@@ -55,6 +55,8 @@ extension OrbitUITests {
         app.buttons["Trust and connect"].tap()
         XCTAssertTrue(app.buttons["startWorkspace"].waitForExistence(timeout: 8))
         app.buttons["startWorkspace"].tap()
+        XCTAssertTrue(app.buttons["chatTerminal"].waitForExistence(timeout: 8))
+        app.buttons["chatTerminal"].tap()
         XCTAssertTrue(app.buttons["Keyboard"].waitForExistence(timeout: 8))
         app.buttons["Keyboard"].tap()
         XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))

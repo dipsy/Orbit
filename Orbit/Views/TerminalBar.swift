@@ -54,6 +54,10 @@ extension TerminalScreen {
                 }
             }
             Spacer(minLength: 4)
+            if let showChat, active {
+                Button(action: showChat) { symbol("bubble.left.and.bubble.right", size: 18) }
+                    .accessibilityLabel("Чат OMP").accessibilityIdentifier("terminalChat")
+            }
             if active, let board = session.workspaces, let workspace, board.inventory?.canOpenDesktop == true {
                 Button { board.openOnMac(workspace) } label: {
                     if board.busy == .opening { ProgressView().frame(width: 44, height: 44) }
