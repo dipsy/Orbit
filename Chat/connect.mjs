@@ -9,6 +9,7 @@ if (!isID(id)) process.exit(64)
 const directory = join(homedir(), ".orbit-chat")
 const file = join(directory, id.toLowerCase() + ".sock")
 const deadline = Date.now() + 7500
+let permissionChecks = 0
 let connected = false
 let done = false
 let socket
@@ -33,8 +34,10 @@ function connect() {
   try {
     const dir = lstatSync(directory)
     const endpoint = lstatSync(file)
-    if (!dir.isDirectory() || !endpoint.isSocket() ||
-        [dir, endpoint].some(s => s.uid !== process.getuid() || (s.mode & 0o077))) return quit(77)
+    if (!dir.isDirectory() || dir.uid !== process.getuid() || dir.mode & 0o077 ||
+        !endpoint.isSocket() || endpoint.uid !== process.getuid()) return quit(77)
+    // bind() exposes the socket briefly before the listen callback applies mode 0600.
+    if (endpoint.mode & 0o077) return ++permissionChecks <= 4 ? retry() : quit(77)
   } catch { return retry() }
   socket = createConnection(file)
   socket.once("connect", () => {

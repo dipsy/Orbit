@@ -7,6 +7,8 @@ import Observation
     private(set) var events: [String: JobEvent] = [:]
     var pending: JobEvent?
     private(set) var permission: UNAuthorizationStatus = .notDetermined
+    private static let chatKey = "orbit.localChatAlerts"
+    private var chatAlerts = UserDefaults.standard.dictionary(forKey: chatKey) as? [String: Double] ?? [:]
     @ObservationIgnored private var watchers = [UUID: Task<Void, Never>]()
     @ObservationIgnored private var watched = [UUID: Set<UUID>]()
     @ObservationIgnored private var connections = [UUID: Source]()
@@ -21,6 +23,40 @@ import Observation
            let saved = try? JSONDecoder().decode([String: JobEvent].self, from: data) {
             events = saved.filter { $0.value.valid(for: $0.value.host) }
         }
+    }
+
+    func chatEnabled(_ id: UUID) -> Bool { chatAlerts[id.uuidString] != nil }
+
+    func tracks(_ item: Workspace) -> Bool { item.monitored == true || chatEnabled(item.id) }
+
+    func refreshPermission() async {
+        permission = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }
+
+    func setChatAlerts(_ enabled: Bool, item: Workspace, session: Session) async {
+        guard item.kind == .agent, item.monitored != true else { return }
+        if enabled {
+            let center = UNUserNotificationCenter.current()
+            _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            await refreshPermission()
+            guard permission == .authorized || permission == .provisional || permission == .ephemeral else { return }
+        }
+        guard let connection = session.ssh, session.workspaces?.selection?.id == item.id else { return }
+        let key = item.id.uuidString
+        if enabled {
+            chatAlerts[key] = Date().timeIntervalSince1970
+            follow(item.id, on: session.mac.id, via: connection)
+        } else {
+            stop(item.id)
+        }
+        UserDefaults.standard.set(chatAlerts, forKey: Self.chatKey)
+    }
+
+    func receiveChat(_ signal: ChatActivity?, item: UUID, host: UUID) {
+        guard let signal, signal.job == item, let since = chatAlerts[item.uuidString],
+              let phase = JobEvent.Phase(rawValue: signal.phase),
+              signal.time >= since else { return }
+        receive(JobEvent(host: host, job: item, id: signal.id, phase: phase, time: signal.time), on: host)
     }
 
     func requestPermission() {
@@ -58,6 +94,11 @@ import Observation
             let batch = Array(ids.dropFirst(start).prefix(64))
             guard let data = try? await channel.run(.events(batch)), !Task.isCancelled else { return }
             for line in data.split(separator: 10) where line.count <= 512 {
+                if let signal = try? JSONDecoder().decode(ChatActivity.self, from: Data(line)),
+                   signal.session != nil, batch.contains(signal.job), watched[host]?.contains(signal.job) == true {
+                    receiveChat(signal, item: signal.job, host: host)
+                    continue
+                }
                 guard let event = try? JSONDecoder().decode(JobEvent.self, from: Data(line)),
                       batch.contains(event.job), watched[host]?.contains(event.job) == true else { continue }
                 receive(event, on: host)
@@ -84,11 +125,19 @@ import Observation
         events[key] = event
         save()
         WatchBridge.shared.publish()
-        guard notify, event.phase != .running, Date().timeIntervalSince(event.date) < 600,
-              !PushRegistration.shared.active else { return }
+        let chat = chatEnabled(event.job)
+        guard notify, event.phase != .running, Date().timeIntervalSince(event.date) < (chat ? 86400 : 600),
+              chat || !PushRegistration.shared.active else { return }
         let content = UNMutableNotificationContent()
-        content.title = "Orbit · Workspace"
-        content.body = event.phase.title
+        content.title = chat ? "Orbit · Oh My Pi" : "Orbit · Workspace"
+        if chat {
+            switch event.phase {
+            case .waiting: content.body = "OMP ждёт вашего ответа"
+            case .stopped: content.body = "Ответ остановлен"
+            case .failed: content.body = "При выполнении возникла ошибка"
+            default: content.body = "Ответ готов"
+            }
+        } else { content.body = event.phase.title }
         content.sound = .default
         content.threadIdentifier = key
         content.userInfo = ["orbit": String(decoding: (try? JSONEncoder().encode(event)) ?? Data(), as: UTF8.self)]
@@ -96,13 +145,27 @@ import Observation
         UNUserNotificationCenter.current().add(request) { _ in }
     }
 
+    private func clearAlerts(_ jobs: Set<UUID>) {
+        if let pending, jobs.contains(pending.job) { self.pending = nil }
+        let keys = jobs.map(\.uuidString)
+        for key in keys { chatAlerts[key] = nil }
+        UserDefaults.standard.set(chatAlerts, forKey: Self.chatKey)
+        let center = UNUserNotificationCenter.current()
+        center.removePendingNotificationRequests(withIdentifiers: keys)
+        center.removeDeliveredNotifications(withIdentifiers: keys)
+    }
+
     func stop(_ id: UUID) {
+        clearAlerts([id])
         for host in Array(watched.keys) { watched[host]?.remove(id) }
         events[id.uuidString] = nil
         save()
     }
 
     func remove(_ host: UUID) {
+        let records = (try? WorkspaceBook(macID: host).all()) ?? []
+        let jobs = events.values.filter { $0.host == host }.map(\.job)
+        clearAlerts(Set(records.map(\.id)).union(watched[host] ?? []).union(jobs))
         watchers.removeValue(forKey: host)?.cancel()
         watched[host] = nil
         connections[host] = nil

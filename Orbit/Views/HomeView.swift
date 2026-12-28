@@ -289,12 +289,25 @@ struct HomeView: View {
     }
 
     private func processRequests() {
+        if let event = JobInbox.shared.pending, let active, scene == .active, !locked,
+           active.phase == .connected, !active.requiresUnlock, !active.suspended, active.mac.id == event.host,
+           let board = active.workspaces, board.interactive, board.busy == nil,
+           let item = board.records.first(where: { $0.id == event.job && JobInbox.shared.tracks($0) }) {
+            if board.selection?.id == item.id, let chat = board.chat {
+                active.console?.hideKeyboard()
+                chat.terminal = false
+            } else if board.selection == nil, active.console == nil, board.isRunning(item) {
+                board.open(item)
+            } else { return }
+            JobInbox.shared.pending = nil
+            return
+        }
         guard scene == .active, active == nil, panel == nil, afterSheet == nil, scheduled == nil, sessionToResume == nil else { return }
         if locked { if !attemptedUnlock { authorize() }; return }
         if let event = JobInbox.shared.pending {
             JobInbox.shared.pending = nil
             guard let mac = library.macs.first(where: { $0.id == event.host }),
-                  let project = (try? WorkspaceBook(macID: event.host).all())?.first(where: { $0.id == event.job && $0.monitored == true }),
+                  let project = (try? WorkspaceBook(macID: event.host).all())?.first(where: { $0.id == event.job && JobInbox.shared.tracks($0) }),
                   let pin = try? Vault.read(mac.pinID) else { error = "That monitored workspace is no longer saved."; return }
             jobContinuation = true
             incoming = SessionBookmark(issued: .now, identity: SessionBookmark.identity(pin, project.username),

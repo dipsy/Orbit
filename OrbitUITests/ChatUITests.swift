@@ -32,7 +32,9 @@ extension OrbitUITests {
         let draft = app.descendants(matching: .any)["chatDraft"].firstMatch
         draft.tap()
         app.typeText(text)
-        app.buttons["chatSend"].tap()
+        let send = app.buttons["chatSend"]
+        XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 4))
+        tapButton("chatSend")
     }
 
     func testNativeOMPChatAndTerminal() throws {
@@ -62,6 +64,161 @@ extension OrbitUITests {
         XCTAssertTrue(saved.waitForExistence(timeout: 6))
         saved.tap()
         XCTAssertTrue(reply.waitForExistence(timeout: 8))
+    }
+
+    private func tapButton(_ id: String, timeout: TimeInterval = 6, file: StaticString = #filePath, line: UInt = #line) {
+        let candidate = app.buttons[id].firstMatch
+        guard candidate.waitForExistence(timeout: timeout) else {
+            snapshot("Missing " + id)
+            XCTFail("No button "+id, file: file, line: line)
+            return
+        }
+        candidate.tap()
+    }
+
+    func testChatModelContextAndHistory() throws {
+        try openChat()
+        snapshot("Chat with context")
+        tapButton("chatContext")
+        XCTAssertTrue(app.staticTexts["Переписка"].waitForExistence(timeout: 5))
+        snapshot("Context breakdown")
+        tapButton("closeChatSheet")
+        tapButton("chatModel")
+        XCTAssertTrue(app.buttons["chatEntry.studio/swift-pro"].waitForExistence(timeout: 5))
+        snapshot("Model picker")
+        tapButton("chatEntry.studio/swift-pro")
+        tapButton("Сменить")
+        XCTAssertTrue(app.buttons["chatModel"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["chatModel"].label.contains("swift-pro"))
+        tapButton("chatModel")
+        tapButton("chatEffort")
+        tapButton("effort.high")
+        tapButton("chatHistory")
+        XCTAssertTrue(app.staticTexts["Сохранение проекта"].firstMatch.waitForExistence(timeout: 6))
+        snapshot("OMP history")
+        tapButton("renameCurrent")
+        let name = app.descendants(matching: .any)["dialogName"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        name.tap()
+        app.typeText(" Swift")
+        tapButton("saveDialogName")
+        XCTAssertTrue(app.buttons["chatHistory"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["chatHistory"].label.contains("Swift"))
+    }
+
+    func testChatQuestionAndPlan() throws {
+        try openChat()
+        sendChat("ask-test")
+        tapButton("chatQuestion")
+        tapButton("answer.0.1")
+        snapshot("OMP question")
+        tapButton("sendChatAnswer")
+        XCTAssertTrue(app.staticTexts["Принято."].firstMatch.waitForExistence(timeout: 5))
+        sendChat("plan-test")
+        tapButton("chatReview")
+        let feedback = app.descendants(matching: .any)["planFeedback"].firstMatch
+        XCTAssertTrue(feedback.waitForExistence(timeout: 5))
+        snapshot("OMP plan")
+        tapButton("review.save")
+        let save = app.alerts.buttons["Сохранить"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Запрос на сохранение отправлен"].waitForExistence(timeout: 5))
+        feedback.tap()
+        app.typeText("Add tests")
+        tapButton("refinePlan")
+        XCTAssertTrue(app.staticTexts["Уточню план."].firstMatch.waitForExistence(timeout: 5))
+    }
+
+    func testChatShortcutsFilesAndDiff() throws {
+        try openChat()
+        let input = app.descendants(matching: .any)["chatDraft"].firstMatch
+        input.tap()
+        app.typeText("/diff")
+        tapButton("chatCommand./diff")
+        snapshot("Git changes")
+        tapButton("change.w:Model.swift")
+        XCTAssertTrue(app.staticTexts["+let visible = true"].firstMatch.waitForExistence(timeout: 5))
+        snapshot("Git patch")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        tapButton("closeChatSheet")
+        XCTAssertTrue(input.waitForExistence(timeout: 4))
+        input.tap()
+        app.typeText("Read @Pro")
+        tapButton("chatMention")
+        tapButton("chatEntry.Views/Project List.swift")
+        XCTAssertTrue(input.waitForExistence(timeout: 5))
+        XCTAssertTrue((input.value as? String)?.contains("Read @\"Views/Project List.swift\"") == true)
+    }
+
+    #if targetEnvironment(simulator)
+    private func enableChatAlerts() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ORBIT_ALERT_QA"] == "1",
+                          "Only grant notifications in a dedicated simulator.")
+        try openChat()
+        let input = app.descendants(matching: .any)["chatDraft"].firstMatch
+        input.tap()
+        app.typeText("/alerts")
+        tapButton("chatCommand./alerts")
+        let enabled = app.switches["chatAlertsEnabled"].switches.firstMatch
+        XCTAssertTrue(enabled.waitForExistence(timeout: 6))
+        enabled.tap()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let allow = system.alerts.buttons.matching(NSPredicate(format: "label IN %@", ["Allow", "Разрешить"])).firstMatch
+        if allow.waitForExistence(timeout: 4) { allow.tap() }
+        let isOn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == '1'"), object: enabled)
+        XCTAssertEqual(XCTWaiter.wait(for: [isOn], timeout: 5), .completed)
+        snapshot("Local chat alerts")
+        tapButton("closeChatSheet")
+    }
+
+    func testChatLocalAlerts() throws {
+        try enableChatAlerts()
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        sendChat("ask-test")
+        let banner = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "OMP ждёт вашего ответа")).firstMatch
+        let shown = banner.waitForExistence(timeout: 18)
+        snapshot("Chat waiting event")
+        XCTAssertTrue(shown)
+        tapButton("chatQuestion")
+        tapButton("answer.0.1")
+        tapButton("sendChatAnswer")
+        let completed = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Ответ готов")).firstMatch
+        let shownAgain = completed.waitForExistence(timeout: 18)
+        snapshot("Chat completion event")
+        XCTAssertTrue(shownAgain)
+    }
+    func testChatAlertOnReturn() throws {
+        try enableChatAlerts()
+        sendChat("resume-test")
+        XCTAssertTrue(app.buttons["chatStop"].waitForExistence(timeout: 7))
+        app.terminate()
+        app.launch()
+        login("OMP")
+        if app.secureTextFields["password"].exists && app.keyboards.firstMatch.exists { app.typeText("\n") }
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+        let banner = system.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "Ответ готов")).firstMatch
+        XCTAssertTrue(banner.waitForExistence(timeout: 18))
+        XCTAssertTrue(app.staticTexts["Ответ после возвращения."].firstMatch.waitForExistence(timeout: 5))
+        snapshot("Completion after return")
+        XCTAssertTrue(banner.waitForNonExistence(timeout: 14))
+        tapButton("Back to workspaces")
+        tapButton("workspace.Oh My Pi 1")
+        XCTAssertTrue(app.staticTexts["Ответ после возвращения."].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(banner.waitForExistence(timeout: 3))
+    }
+    #endif
+
+    func testChatStartingNewDialog() throws {
+        try openChat()
+        tapButton("chatHistory")
+        tapButton("newDialog")
+        tapButton("Начать")
+        XCTAssertTrue(app.buttons["chatHistory"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["chatHistory"].label.contains("Oh My Pi 2"))
+        tapButton("Back to workspaces")
+        XCTAssertTrue(app.buttons["workspace.Oh My Pi 1"].waitForExistence(timeout: 7))
+        XCTAssertTrue(app.buttons["workspace.Oh My Pi 2"].exists)
     }
 
     func testNativeOMPQueueAndStop() throws {

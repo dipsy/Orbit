@@ -23,7 +23,7 @@ Start a build on your Mac, check its output on your phone and save the result to
 | [SSH](Docs/SSHTerminal.md) | Run commands, search previous output and switch between open sessions. The terminal shows the current folder when the shell reports it. |
 | [Files](Docs/Files.md) | Browse over SFTP, preview code and move files or folders between the computer and the iOS Files app. |
 | [Tern and Oh My Pi](Docs/Guide.md#tern-and-ssh-workspaces) | Open Tern on the Mac or attach to a persistent development workspace over SSH. |
-| [Oh My Pi chat](Chat/README.md) | Chat inside an Orbit workspace, stream replies, inspect tool output and switch to the same running terminal. This fork includes an optional Mac extension. |
+| [Oh My Pi chat](Chat/README.md) | Continue a project conversation, switch models, inspect context usage, answer questions, review plans and browse Git changes over SSH. The terminal remains one tap away. |
 | [Connections](Docs/DashboardFolders.md) | Group Macs, servers and inference machines into folders. Choose a device icon, change the grid size and see which services respond. |
 | [Status widgets](Monitoring/README.md) | Pick a computer or folder for each widget. See recent CPU, memory and disk use, then open live readings over SSH. An optional private collector receives changes from each machine. |
 | [iPad and Apple Watch](Monitoring/README.md#ipad-and-apple-watch) | Compare machines in the iPad Activity sidebar or swipe through them on your paired Apple Watch. |

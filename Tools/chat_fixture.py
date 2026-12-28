@@ -37,14 +37,34 @@ async def conversation(process, workspace):
     rows = dialog["rows"]
     epoch = dialog["epoch"]
     run = None
+    prompt = None
+    plan = None
+    panel = dialog.setdefault("panel", dict(version=2, session=str(uuid.uuid4()), title="",
+                           folder="~/Projects/Orbit", project="Orbit", provider="studio",
+                           selector="studio/demo-model", effort="medium", levels=["low","medium","high"],
+                           tokens=8100, window=24000, planning=False))
+    model = panel["selector"].split("/")[-1]
+    panel.setdefault("activity", dict(job=workspace, session=panel["session"], id=str(uuid.uuid4()),
+                                      phase="idle", time=time.time()))
+    if dialog.pop("return_event", False):
+        rows.append(entry("assistant", "Ответ после возвращения."))
+        panel["activity"] = dict(job=workspace, session=panel["session"], id=str(uuid.uuid4()), time=time.time(),
+                                 phase="finished")
 
     def write(kind, **fields):
         process.stdout.write(json.dumps(dict(type=kind, epoch=epoch, **fields), ensure_ascii=False) + "\n")
 
     def state(running=False):
-        write("state", model="demo-model", running=running, run=run, waiting=False, approvals=dialog["approvals"])
+        panel["question"], panel["plan"] = prompt, plan
+        phase = "waiting" if prompt or plan or dialog["approvals"] else "running" if running else "finished"
+        if phase == "finished" and panel["activity"]["phase"] == "idle":
+            phase = "idle"
+        if panel["activity"]["phase"] != phase:
+            panel["activity"] = dict(id=str(uuid.uuid4()), job=workspace, session=panel["session"], phase=phase, time=time.time())
+        write("state", model=model, panel=panel, running=running, run=run,
+              waiting=bool(plan or prompt), approvals=dialog["approvals"])
 
-    write("ready", version=1, workspace=workspace, model="demo-model", running=False, waiting=False,
+    write("ready", version=1, workspace=workspace, model=model, panel=panel, running=False, waiting=False,
           items=rows, more=True, approvals=dialog["approvals"])
     async for request in requests(process.stdin):
         if request.get("epoch", "").lower() != epoch:
@@ -52,6 +72,60 @@ async def conversation(process, workspace):
             break
         action = request["op"]
         if action == "ping":
+            state(run is not None)
+        elif action == "control":
+            command = request["command"]
+            data = {}
+            if command == "models":
+                data["entries"] = [dict(id="studio/" + name, title=name, detail="studio/" + name,
+                                        selected=model == name) for name in ["demo-model", "swift-pro", "fast"]]
+            elif command == "model":
+                panel["selector"] = request["target"]
+                model = request["target"].split("/")[-1]
+            elif command == "effort":
+                panel["effort"] = request["value"]
+            elif command == "context":
+                data["entries"] = [dict(id=key, title=key, count=amount) for key, amount in
+                                   [("messages", 4300), ("systemPrompt", 2200), ("systemTools", 1600)]]
+            elif command == "sessions":
+                data["entries"] = [dict(id=panel["session"], title=panel["title"] or "Текущий диалог",
+                                        selected=True, workspace=workspace),
+                                   dict(id=str(uuid.uuid4()), title="Сохранение проекта", count=12,
+                                        time=int(time.time())-86400)]
+            elif command == "files":
+                data["entries"] = [dict(id=path,title=path) for path in ["Models/Project.swift", "Views/Project List.swift"]]
+            elif command == "changes":
+                data["entries"] = [dict(id="w:Model.swift", title="Model.swift", detail="M", side="w"),
+                                   dict(id="i:App.swift", title="App.swift", detail="A", side="i")]
+            elif command == "diff":
+                data["text"] = "@@ -2 +2 @@\n-let visible = false\n+let visible = true"
+            elif command == "rename":
+                panel["title"] = request["value"]
+            elif command == "plan":
+                panel["planning"] = request["choice"] == "enter"
+            elif command == "question":
+                data["form"] = dict(text="Можно изменить оформление проекта.", fields=[
+                    dict(id="0", kind="single", title="Какую тему использовать?", required=True, other=True,
+                         options=[dict(id="0", title="Светлая", selected=True), dict(id="1", title="Тёмная")]),
+                    dict(id="1", kind="text", title="Комментарий", placeholder="Необязательно")])
+            elif command == "review":
+                data = dict(title="Сохранить проект", token="current", text="1. Записать идентификатор.\n2. Проверить восстановление.",
+                            entries=[dict(id="execute", title="Start editing"),dict(id="save", title="PROJECT_PLAN.md")])
+            elif command in ["answer","decidePlan"]:
+                if command == "decidePlan" and request.get("choice") == "save":
+                    write("result", code="ok", payload={}, ticket=request["ticket"])
+                    state(run is not None)
+                    continue
+                if command == "answer" and request["answers"][0]["options"] != ["1"]:
+                    write("result", code="invalid", ticket=request["ticket"])
+                    continue
+                prompt, plan, run = None, None, None
+                msg = entry("assistant", "Принято." if command == "answer" else "Уточню план.")
+                rows.append(msg)
+                write("item", item=msg)
+            if "entries" in data and request.get("value"):
+                data["entries"] = [item for item in data["entries"] if request["value"].lower() in item["title"].lower()]
+            write("result", code="ok", payload=data, ticket=request["ticket"])
             state(run is not None)
         elif action == "older":
             write("page", items=[entry("assistant", "Это начало переписки.")], more=False)
@@ -79,6 +153,16 @@ async def conversation(process, workspace):
             write("ack", code="accepted", ticket=request["ticket"])
             run = str(uuid.uuid4())
             state(True)
+            if text in ["ask-test", "plan-test"]:
+                if text == "ask-test":
+                    prompt = dict(id="ask-fixture",title="Какую тему использовать?")
+                else:
+                    plan = dict(id="plan-fixture",title="Сохранить проект")
+                state(True)
+                continue
+            if text == "resume-test":
+                dialog["return_event"] = True
+                continue
             if text == "hold-test":
                 continue
             if text == "approval-test":

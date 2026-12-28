@@ -218,8 +218,8 @@ final class Library {
         try Vault.remove(mac.pinID)
         try previews.remove(mac.id)
         defaults.removeObject(forKey: mac.displayIDKey)
-        WorkspaceBook(macID: mac.id, defaults: defaults).clear()
         if defaults === UserDefaults.standard { JobInbox.shared.remove(mac.id) }
+        WorkspaceBook(macID: mac.id, defaults: defaults).clear()
         try move(mac.id, to: nil)
         macs.removeAll { $0.id == mac.id }
         defaults.set(try JSONEncoder().encode(macs), forKey: Self.key)

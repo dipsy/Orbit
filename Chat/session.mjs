@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto"
 import { approvals, input, isID, send, version, visible } from "./protocol.mjs"
 import { Transcript } from "./transcript.mjs"
+import { controlRequest, loadEfforts, openQuestion, panel } from "./controls.mjs"
+import { Activity } from "./status.mjs"
 
 function samePrompt(message, request) {
   if (message?.role !== "user" || message.synthetic || message.display === false) return false
@@ -13,12 +15,14 @@ function samePrompt(message, request) {
 }
 
 export class ChatSession {
-  constructor(api, clients, workspace) {
+  constructor(api, clients, workspace, directory) {
     this.api = api
     this.clients = clients
     this.workspace = workspace
     this.seen = new Map()
-    this.questions = new Set()
+    this.questions = new Map()
+    this.activity = new Activity(directory,workspace)
+    loadEfforts().then(get=>{ this.efforts = get; if (this.current()) this.scheduleState() })
   }
 
   reset(ctx) {
@@ -30,7 +34,11 @@ export class ChatSession {
     this.run = this.running ? randomUUID() : undefined
     this.pending = undefined
     this.questions.clear()
+    this.changing = false
+    this.queries = 0
+    this.reviewed = undefined
     this.seen.clear()
+    this.activity.change(this.original,this.running?"running":"idle")
     this.transcript = new Transcript(ctx, item => this.broadcast({type:"item", item}))
     for (const socket of this.clients) this.ready(socket)
   }
@@ -39,8 +47,19 @@ export class ChatSession {
     return !!this.ctx && this.original === this.ctx.sessionManager.getSessionId()
   }
 
+  syncActivity() {
+    const previous = this.activity.last?.phase
+    const phase = this.questions.size || this.ctx.getPendingPlanReview?.() || approvals(this.ctx).length
+      ? "waiting" : this.running ? "running" : (previous==="running" || previous==="waiting") ? "idle" : previous
+    if (phase) this.activity.change(this.original,phase)
+  }
+
   state() {
+    this.syncActivity()
+    let extras
+    try { extras = panel(this) } catch {}
     return {
+      panel:extras,
       running:this.running || !this.ctx.isIdle(), run:this.run,
       model:visible(this.ctx.model?.id, 128),
       waiting:this.questions.size > 0 || !!this.ctx.getPendingPlanReview?.(),
@@ -64,7 +83,11 @@ export class ChatSession {
     if (this.timer) return
     this.timer = setTimeout(() => {
       this.timer = undefined
-      if (this.current() && this.clients.size) this.broadcast({type:"state", ...this.state()})
+      if (!this.current()) return
+      try {
+        if (this.clients.size) this.broadcast({type:"state", ...this.state()})
+        else this.syncActivity()
+      } catch {}
     }, 45)
   }
 
@@ -74,12 +97,15 @@ export class ChatSession {
       case "agent_start":
         this.running = true
         this.run = randomUUID()
+        this.activity.change(this.original,"running")
         break
       case "agent_end":
         this.running = false
         this.run = undefined
         this.questions.clear()
         this.transcript.finish()
+        this.activity.change(this.original,e.messages?.some(m=>m.stopReason==="aborted")?"stopped":
+          e.messages?.some(m=>m.stopReason==="error")?"failed":"finished")
         break
       case "message_start":
       case "message_update":
@@ -88,7 +114,7 @@ export class ChatSession {
         if (e.type === "message_start") this.pending?.admit(e.message)
         return
       case "tool_execution_start":
-        if (e.toolName === "ask") this.questions.add(e.toolCallId)
+        if (e.toolName === "ask") openQuestion(this,e)
         this.transcript.tool(e, "start")
         break
       case "tool_execution_update":
@@ -113,14 +139,15 @@ export class ChatSession {
     if (!isID(req.ticket)) return socket.destroy()
     const epoch = this.epoch
     const ticket = req.ticket.toLowerCase()
-    const answer = code => {
-      if (this.epoch === epoch) send(socket, {type:"ack", ticket:req.ticket, code, epoch})
+    const answer = (code,payload) => {
+      if (this.epoch === epoch) send(socket, {type:req.op==="control"?"result":"ack",ticket:req.ticket,code,epoch,payload})
     }
     if (!Number.isSafeInteger(req.issued) || Math.abs(Date.now() / 1000 - req.issued) > 90) return answer("expired")
     for (const [ticket,time] of this.seen) if (time < Date.now() - 240000) this.seen.delete(ticket)
     if (this.seen.has(ticket)) return answer("duplicate")
     if (this.seen.size >= 180) return answer("busy")
     const mark = () => this.seen.set(ticket, Date.now())
+    if (req.op === "control") return controlRequest(this,socket,req,answer,mark)
     if (req.op === "approve") {
       const approval = approvals(this.ctx).find(item => item.id === req.approval)
       if (!approval?.answerable || !["once", "deny"].includes(req.choice)) return answer("stale")
@@ -142,7 +169,7 @@ export class ChatSession {
     if (!content) return answer("invalid")
     const state = this.state()
     if (state.approvals.length || state.waiting) return answer("waiting")
-    if (this.pending || (state.running && req.queue !== true)) return answer("busy")
+    if (this.changing || this.pending || (state.running && req.queue !== true)) return answer("busy")
     mark()
     // sendUserMessage can wait for the entire turn. A user event acknowledges admission sooner.
     const finish = code => {

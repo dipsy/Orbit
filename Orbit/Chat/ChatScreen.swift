@@ -20,6 +20,9 @@ struct SessionConsole: View {
             }
             .onAppear { resume(chat) }
             .onDisappear { chat.pause() }
+            .onChange(of: chat.panel?.activity, initial: true) {
+                JobInbox.shared.receiveChat(chat.panel?.activity, item: chat.workspace.id, host: session.mac.id)
+            }
             .onChange(of: phase) {
                 if phase == .background { chat.pause() }
                 if phase == .active { resume(chat) }
@@ -43,10 +46,11 @@ struct SessionConsole: View {
 
 struct ChatScreen: View {
     let session: Session
-    let chat: ChatStore
+    @Bindable var chat: ChatStore
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.colorScheme) private var scheme
     @State private var atBottom = true
+    @State private var upgradeHidden = false
     @State private var jump = 0
     @State private var follow = true
 
@@ -57,6 +61,11 @@ struct ChatScreen: View {
         case .online:
             if chat.waiting || !chat.approvals.isEmpty { return "Ждёт ответа" }
             if chat.running { return "Работает…" }
+            if chat.enhanced {
+                let detail = [chat.panel?.project, chat.panel?.planning == true ? "План" : nil, chat.panel?.effort]
+                    .compactMap { $0 }.filter { !$0.isEmpty }
+                if !detail.isEmpty { return detail.joined(separator: " · ") }
+            }
             return chat.model.isEmpty ? session.mac.name : chat.model
         }
     }
@@ -87,6 +96,16 @@ struct ChatScreen: View {
                     }.padding(24).frame(maxWidth: 440).padding(.top, 26).frame(maxWidth: .infinity)
                 }.frame(maxHeight: .infinity)
             case .online:
+                if !chat.enhanced && !upgradeHidden {
+                    HStack(spacing: 8) {
+                        Button(action: terminal) {
+                            Label("Для новых функций введите /reload в терминале OMP.", systemImage: "arrow.clockwise")
+                                .font(.footnote).multilineTextAlignment(.leading)
+                        }
+                        Spacer()
+                        Button { upgradeHidden = true } label: { icon("xmark") }.accessibilityLabel("Скрыть")
+                    }.padding(.leading, 15).background(Color.action.opacity(0.07))
+                }
                 transcript
                 VStack(spacing: 0) {
                     ChatApprovalBar(chat: chat, host: session.mac.name, showTerminal: terminal)
@@ -106,26 +125,51 @@ struct ChatScreen: View {
         }
         .tint(Color.action)
         .privacySensitive()
+        .sheet(item: $chat.sheet) { pane in
+            ChatPanelView(pane: pane, chat: chat, session: session)
+                .id(pane).privateWhileInactive()
+        }
     }
 
     private var bar: some View {
         HStack(spacing: 0) {
             Button { session.leaveWorkspace() } label: { icon("chevron.left") }
                 .accessibilityLabel("Назад к сессиям").accessibilityIdentifier("Back to workspaces")
-            HStack(spacing: 10) {
-                ConnectionIcon(service: .terminal, omp: true, size: 32).accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(chat.workspace.name).font(.headline).lineLimit(1).truncationMode(.middle)
-                    HStack(spacing: 5) {
-                        Circle().fill(chat.online ? Color.green : Color.orange).frame(width: 6, height: 6)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+            Button { chat.show(.sessions) } label: {
+                HStack(spacing: 9) {
+                    ConnectionIcon(service: .terminal, omp: true, size: 32).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 4) {
+                            Text(verbatim: chat.displayTitle).font(.headline).lineLimit(1).truncationMode(.middle)
+                            if chat.enhanced {
+                                Image(systemName: "chevron.down").font(.system(size: 10, weight: .bold)).foregroundStyle(.secondary)
+                            }
+                        }
+                        HStack(spacing: 5) {
+                            Circle().fill(chat.online ? Color.green : Color.orange).frame(width: 6, height: 6)
+                            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        }
                     }
-                }
-            }.layoutPriority(1)
+                }.frame(minHeight: 44).contentShape(Rectangle())
+            }.accessibilityIdentifier("chatHistory").disabled(!chat.online || !chat.enhanced)
             Spacer(minLength: 0)
+            if chat.online { ChatContextRing(chat: chat) }
             Button(action: terminal) { icon("terminal") }
                 .accessibilityLabel("Терминал").accessibilityIdentifier("chatTerminal")
             Menu {
+                if chat.enhanced && chat.online {
+                    Section {
+                        Button("Новый диалог", systemImage: "square.and.pencil") { chat.show(.sessions, new: true) }
+                        ForEach([ChatPane.sessions, .rename, .changes], id: \.id) { pane in
+                            Button(pane.title, systemImage: pane.icon) { chat.show(pane) }
+                        }
+                    }
+                    Section {
+                        ForEach([ChatPane.models, .effort, .context, .plan, .alerts, .help], id: \.id) { pane in
+                            Button(pane.title, systemImage: pane.icon) { chat.show(pane) }
+                        }
+                    }
+                }
                 Section(session.mac.name) {
                     Button("Переподключить чат", systemImage: "arrow.clockwise") { chat.connect(session.ssh) }
                     Button("Файлы", systemImage: "folder") { session.switchTo(.files) }
@@ -141,7 +185,7 @@ struct ChatScreen: View {
                         }
                     }
                 }
-            } label: { icon("ellipsis.circle") }.accessibilityLabel("Действия чата")
+            } label: { icon("ellipsis.circle") }.accessibilityLabel("Действия чата").accessibilityIdentifier("chatMenu")
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 5).frame(minHeight: 58)

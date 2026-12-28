@@ -42,6 +42,22 @@ struct ChatApprovalBar: View {
                 if let review, !chat.approvals.contains(review.item) { self.review = nil }
             }
             .onChange(of: chat.epoch) { review = nil }
+        } else if chat.waiting, let prompt = chat.panel?.plan ?? chat.panel?.question {
+            let isPlan = chat.panel?.plan != nil
+            Button { chat.show(isPlan ? .review : .question) } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: isPlan ? ChatPane.plan.icon : ChatPane.question.icon)
+                        .font(.title3).foregroundStyle(Color.action)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(isPlan ? "Согласовать план" : "Вопрос OMP").font(.subheadline.bold())
+                        Text(verbatim: prompt.title).font(.footnote).lineLimit(2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 3)
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(Color.action)
+                }.padding(14).background(Color.action.opacity(0.1), in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(.plain).disabled(chat.changing)
+            .accessibilityIdentifier(isPlan ? "chatReview" : "chatQuestion")
         } else if chat.waiting {
             Button("Ответить в терминале", systemImage: "questionmark.bubble", action: showTerminal)
                 .buttonStyle(ActionStyle())

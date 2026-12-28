@@ -33,7 +33,7 @@ export function hostChat(api, id, directory) {
   const path = join(directory, id + ".sock")
   if (Buffer.byteLength(path) >= 104) throw Error("Socket path too long")
   const clients = new Set()
-  const session = new ChatSession(api, clients, id)
+  const session = new ChatSession(api, clients, id, directory)
   let closed = false
   const server = createServer(socket => {
     socket.on("error", () => socket.destroy())
@@ -101,7 +101,7 @@ export default function orbitChat(api) {
     api.on(name, reset)
   for (const name of ["agent_start","agent_end","message_start","message_update","message_end",
     "tool_execution_start","tool_execution_update","tool_execution_end","tool_approval_requested",
-    "tool_approval_resolved","plan_review_requested","plan_review_resolved","model_select"]) {
+    "tool_approval_resolved","plan_review_requested","plan_review_resolved","model_select","mode_changed","session_compact"]) {
     api.on(name, (event, ctx) => {
       if (!host || ctx.agent?.kind === "sub") return
       try { host.session.event(event) } catch { host.close(); host = undefined }

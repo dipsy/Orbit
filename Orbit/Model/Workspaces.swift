@@ -56,6 +56,7 @@ final class Workspaces {
     private(set) var selection: Workspace?
     private(set) var attached = false
     private(set) var chat: ChatStore?
+    @ObservationIgnored private var drafts = [UUID: ChatDraft]()
     var message: String?
     var modelError: String?
     @ObservationIgnored private var pending: Task<Void, Never>?
@@ -72,6 +73,7 @@ final class Workspaces {
         if self.username != username {
             chat?.pause()
             chat = nil
+            drafts.removeAll()
             resumeID = nil
             records = []
         }
@@ -125,7 +127,7 @@ final class Workspaces {
             let result = try await connection.run(.inventory)
             guard let self, let status = WorkspaceInventory(result) else { throw WorkspaceError.noTools }
             try self.reloadRecords()
-            for item in self.records where item.monitored == true {
+            for item in self.records where JobInbox.shared.tracks(item) {
                 JobInbox.shared.follow(item.id, on: self.book.macID, via: connection)
             }
             self.inventory = status
@@ -230,6 +232,7 @@ final class Workspaces {
         if chat?.workspace.id != workspace.id {
             chat?.pause()
             chat = workspace.kind == .agent ? ChatStore(workspace: workspace) : nil
+            if let draft = drafts.removeValue(forKey: workspace.id) { chat?.restore(draft) }
         }
         selection = workspace
         busy = .attaching
@@ -241,9 +244,46 @@ final class Workspaces {
         busy = nil
     }
 
-    func detach() {
+    private func stash() {
+        if let chat, let draft = chat.currentDraft {
+            if drafts.count >= 8, let oldest = drafts.min(by: { $0.value.saved < $1.value.saved }) {
+                drafts[oldest.key] = nil
+            }
+            drafts[chat.workspace.id] = draft
+        }
         chat?.pause()
         chat = nil
+    }
+
+    func switchDialog(in session: Session, from source: ChatStore, to item: ChatEntry?) throws {
+        guard self.chat === source, source.pending == nil, !source.changing, let ssh, let inventory, inventory.hasTmux, inventory.hasOMP,
+              interactive, busy == nil, attached, let folder = source.panel?.folder, !folder.isEmpty,
+              !session.suspended, !session.requiresUnlock else { throw ChatProblem(code: "busy") }
+        let destination: Workspace?
+        let resume: AgentResume
+        if let item {
+            guard UUID(uuidString: item.id) != nil, item.id != source.panel?.session else { throw ChatProblem(code: "stale") }
+            destination = item.workspace.flatMap { id in records.first { $0.id == id && $0.kind == .agent } }
+            if item.workspace != nil && destination == nil { throw ChatProblem(code: "stale") }
+            resume = .identifier(item.id)
+        } else {
+            destination = nil
+            resume = .fresh(UUID())
+        }
+        let launch = try AgentLaunch(surface: inventory.hasTern ? .ternPlain : .terminal, directory: folder, resume: resume)
+        stash()
+        session.console?.end()
+        session.console = nil
+        selection = nil
+        attached = false
+        resumeID = nil
+        ssh.detach()
+        if let destination { try attach(destination, ssh) }
+        else { create(name: "Oh My Pi " + String(records.count + 1), kind: .agent, plan: launch) }
+    }
+
+    func detach() {
+        stash()
         let interrupted = busy == .attaching
         ssh?.detach()
         selection = nil
@@ -259,6 +299,7 @@ final class Workspaces {
         do {
             if resumeID == record.id { resumeID = nil }
             try book.forget(record.id)
+            drafts[record.id] = nil
             JobInbox.shared.stop(record.id)
             try reloadRecords()
         } catch { message = error.localizedDescription }

@@ -2,8 +2,10 @@ import { test } from "node:test"
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { EventEmitter, once } from "node:events"
-import { createConnection } from "node:net"
-import { chmodSync, lstatSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
+import { createConnection, createServer } from "node:net"
+import { spawn } from "node:child_process"
+import { fileURLToPath } from "node:url"
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
 import { tmpdir } from "node:os"
 import { setTimeout as delay } from "node:timers/promises"
@@ -264,4 +266,37 @@ test("the socket is private, rejects unsafe paths and speaks real NDJSON", {time
       await once(socket,"close")
     } finally { socket.destroy() }
   } finally { server.close() }
+})
+
+test("relay waits for a private socket and never connects to a permissive one", {timeout:8000}, async t=>{
+  const home = mkdtempSync(join(process.platform==="darwin"?"/private/tmp":tmpdir(),"oc-"))
+  t.after(()=>rmSync(home,{recursive:true,force:true}))
+  const directory = join(home,".orbit-chat")
+  mkdirSync(directory,{mode:0o700})
+  const id = randomUUID()
+  const path = join(directory,id+".sock")
+  let count = 0
+  const server = createServer(socket=>{ count++; socket.end("ok") })
+  server.listen(path)
+  await once(server,"listening")
+  t.after(()=>server.close())
+  const relay = () => {
+    const child = spawn(process.execPath,[fileURLToPath(new URL("./connect.mjs",import.meta.url)),id],
+      {env:{HOME:home},stdio:["pipe","pipe","pipe"]})
+    t.after(()=>{ if (child.exitCode===null) child.kill() })
+    return child
+  }
+  chmodSync(path,0o644)
+  const [refused] = await once(relay(),"close")
+  assert.equal(refused,77)
+  assert.equal(count,0)
+  const waiting = relay()
+  const closed = once(waiting,"close")
+  await delay(390)
+  assert.equal(count,0)
+  assert.equal(waiting.exitCode,null)
+  chmodSync(path,0o600)
+  const [exit] = await closed
+  assert.equal(exit,0)
+  assert.equal(count,1)
 })

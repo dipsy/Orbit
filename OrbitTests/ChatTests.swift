@@ -100,6 +100,77 @@ import UIKit
         XCTAssertEqual(ChatBlock.parse(text + "\n~~~"), expected)
     }
 
+    func testSlashCommandsAndQuotedFileReferences() {
+        XCTAssertEqual(ChatShortcut.matching("/MoD").map(\.id), ["/model"])
+        XCTAssertTrue(ChatShortcut.matching("/terminal").isEmpty)
+        XCTAssertNil(ChatShortcut.mention("user@host"))
+        XCTAssertNil(ChatShortcut.mention("read @file "))
+        XCTAssertEqual(ChatShortcut.mention("Проверь\n@Прое"), "@Прое")
+        XCTAssertEqual(ChatShortcut.inserting(path: "Views/Проект 1.swift", for: "@Прое", in: "Проверь\n@Прое"),
+                       "Проверь\n@\"Views/Проект 1.swift\" ")
+        XCTAssertEqual(ChatShortcut.inserting(path: "Demo.swift", for: nil, in: "Review"), "Review @Demo.swift ")
+    }
+
+    func testDraftIsRestoredOnlyForTheSameDialog() throws {
+        let workspace = Workspace(name: "Demo", kind: .agent, directory: "~", username: "demo")
+        let chat = ChatStore(workspace: workspace)
+        let epoch = UUID()
+        let hello = ChatPacket(type: .ready, epoch: epoch, workspace: workspace.id, version: 1, items: [])
+        chat.receive(hello)
+        chat.draft = "Закончить тест"
+        chat.photo = Data([1, 2, 3])
+        let draft = try XCTUnwrap(chat.currentDraft)
+        let next = ChatStore(workspace: workspace)
+        next.restore(draft)
+        next.receive(hello)
+        XCTAssertEqual(next.draft, chat.draft)
+        XCTAssertEqual(next.photo, chat.photo)
+        next.receive(ChatPacket(type: .ready, epoch: UUID(), workspace: workspace.id, version: 1, items: []))
+        XCTAssertNil(next.photo)
+        XCTAssertEqual(next.draft,"")
+    }
+
+    func testPanelNumbersAndIncompatibleExtension() async throws {
+        let workspace = Workspace(name: "Demo", kind: .agent, directory: "~", username: "demo")
+        let chat = ChatStore(workspace: workspace)
+        let epoch = UUID()
+        chat.receive(ChatPacket(type: .ready, epoch: epoch, workspace: workspace.id, version: 1, items: []))
+        XCTAssertFalse(chat.enhanced)
+        chat.show(.sessions)
+        XCTAssertNil(chat.sheet)
+        XCTAssertTrue(chat.notice?.contains("/reload") == true)
+        var panel = ChatPanel(version: 2, title: "Новый диалог", tokens: 90, window: 100)
+        chat.receive(ChatPacket(type: .state, epoch: epoch, panel: panel))
+        XCTAssertTrue(chat.enhanced)
+        XCTAssertEqual(chat.displayTitle, "Новый диалог")
+        XCTAssertEqual(chat.panel?.fraction, 0.9)
+        panel.tokens = 250
+        XCTAssertEqual(panel.fraction, 1)
+        panel.window = 0
+        XCTAssertNil(panel.fraction)
+        chat.show(.models)
+        XCTAssertEqual(chat.sheet, .models)
+        chat.pause()
+        XCTAssertNil(chat.sheet)
+    }
+
+    func testControlEnvelopeIsTypedAndBoundToSession() throws {
+        let epoch = UUID()
+        let answer = ChatAnswer(id: "1", text: "Значение\nи вторая строка", options: ["0"])
+        let send = ChatRequest(op: .control, epoch: epoch, command: "answer", target: "question", answers: [answer])
+        let line = try send.line()
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: line) as? [String: Any])
+        XCTAssertEqual(json["epoch"] as? String, epoch.uuidString)
+        XCTAssertEqual(json["command"] as? String, "answer")
+        XCTAssertEqual(line.filter { $0 == 10 }.count, 1)
+        let incoming = Data("""
+        {"type":"result","ticket":"\(send.ticket)","epoch":"\(epoch)","code":"ok","payload":{"entries":[{"id":"0","title":"Model"}]}}
+        """.utf8)
+        let packet = try JSONDecoder().decode(ChatPacket.self, from: incoming)
+        XCTAssertEqual(packet.ticket, send.ticket)
+        XCTAssertEqual(packet.payload?.entries?.first?.title,"Model")
+    }
+
     func testPhotoResizing() async throws {
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1

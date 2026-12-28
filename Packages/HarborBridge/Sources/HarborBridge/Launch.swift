@@ -17,6 +17,7 @@ public enum AgentSurface: Sendable, Equatable {
 
 public enum AgentResume: Sendable, Equatable {
     case useHostDefault
+    case fresh(UUID)
     case latest
     case picker
     case identifier(String)
@@ -48,6 +49,7 @@ public struct AgentLaunch: Sendable, Equatable {
         // A bare --resume opens the host picker and must be last.
         switch resume {
         case .useHostDefault: break
+        case .fresh(let id): tokens += ["--session-id", id.uuidString.lowercased()]
         case .latest: tokens.append("--continue")
         case .picker: tokens.append("--resume")
         case .identifier(let id):
@@ -243,7 +245,7 @@ public enum WorkspaceCommand: Sendable {
         case .events(let jobs):
             guard !jobs.isEmpty, jobs.count <= 64 else { throw LaunchError.invalidIdentifier }
             let ids = jobs.map { $0.uuidString.lowercased() }.joined(separator: " ")
-            let body = "for id in " + ids + #"; do f="$HOME/.orbit-job-$id/status.json"; if [ -f "$f" ]; then head -c 512 "$f"; echo; fi; done"#
+            let body = "for id in " + ids + #"; do for f in "$HOME/.orbit-job-$id/status.json" "$HOME/.orbit-chat/$id.status"; do if [ -f "$f" ] && [ ! -L "$f" ]; then head -c 512 "$f"; echo; fi; done; done"#
             return "/bin/sh -c " + Shell.quote(body)
         case .inventory:
             // Inspect only the Orbit-owned tmux namespace. Never read pane contents.

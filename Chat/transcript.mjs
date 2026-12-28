@@ -45,7 +45,10 @@ function toolRow(call, id, phase) {
 }
 
 function result(row, value, phase) {
-  return {...row, phase, body:textOf(value?.content, 14000), diff:difference(value?.details)}
+  const body = textOf(value?.content, 14000)
+  if (row.name==="ask" && body.trim()==="Ask interrupted by message")
+    return {...row, phase:"interrupted", body:"Форма закрыта сообщением пользователя.", diff:""}
+  return {...row, phase, body, diff:difference(value?.details)}
 }
 
 function record(rows, tools, message, id) {

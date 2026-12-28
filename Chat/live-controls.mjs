@@ -1,0 +1,81 @@
+import assert from "node:assert/strict"
+import { randomUUID } from "node:crypto"
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs"
+import { join } from "node:path"
+import { setTimeout as delay } from "node:timers/promises"
+
+export async function exercise({active,hello,project,root,answered}) {
+  const request = fields=>({epoch:hello.epoch,ticket:randomUUID(),issued:Math.floor(Date.now()/1000),...fields})
+  async function control(command,fields={},expected="ok") {
+    const frame = request({op:"control",command,...fields})
+    active.write(frame)
+    const reply = await active.wait(x=>x.type==="result" && x.ticket===frame.ticket)
+    assert.equal(reply.code,expected,command+": "+reply.code)
+    return reply.payload
+  }
+  assert.equal(hello.panel.version,2)
+  assert.equal(hello.panel.window,32000)
+  const models = await control("models",{value:"orbit-local"})
+  assert.ok(models.entries.some(e=>e.id==="orbit-local/alternate"))
+  assert.ok(!JSON.stringify(models).includes("apiKey"))
+  const breakdown = await control("context")
+  assert.ok(breakdown.entries.length>0)
+  await control("model",{target:"orbit-local/alternate"})
+  const info = await active.wait(x=>x.panel?.selector==="orbit-local/alternate")
+  assert.ok(info.panel.levels.length>0)
+  const level = info.panel.levels.at(-1)
+  await control("effort",{target:info.panel.selector,value:level})
+  await active.wait(x=>x.panel?.effort===level)
+  await control("model",{target:"orbit-local/fixture"})
+  await control("rename",{value:"Проверка Orbit"})
+  await active.wait(x=>x.panel?.title==="Проверка Orbit")
+  writeFileSync(join(project,"Sample.swift"),"let result = 42\n")
+  const files = await control("files",{value:"sample"})
+  assert.equal(files.entries[0].title,"Sample.swift")
+  const changes = await control("changes")
+  assert.ok(changes.entries.some(item=>item.id==="u:Sample.swift"))
+  const diff = await control("diff",{target:"u:Sample.swift"})
+  assert.match(diff.text,/\+let result = 42/)
+  active.write(request({op:"send",text:"Спроси о теме оформления"}))
+  const ask = await active.wait(x=>x.panel?.question)
+  const target = ask.panel.question.id
+  const {form} = await control("question",{target})
+  assert.equal(form.fields.length,2)
+  assert.equal(form.fields[0].options[1].title,"Тёмная")
+  const answers = [{id:"0",options:["1"],text:""},{id:"1",options:[],text:"Оставь тени"}]
+  await control("answer",{target,answers})
+  await active.wait(x=>x.item?.body==="Проверяю сессию." && !x.item.live)
+  assert.ok(answered())
+  await control("answer",{target,answers},"stale")
+  await delay(350)
+  const sessions = await control("sessions")
+  assert.ok(sessions.entries.some(s=>s.selected && s.title==="Проверка Orbit"))
+  await control("plan",{choice:"enter"})
+  await active.wait(x=>x.panel?.planning===true)
+  const stored = join(root,".omp/agent/sessions")
+  const filename = readdirSync(stored,{recursive:true}).find(x=>x.endsWith("_"+hello.panel.session+".jsonl"))
+  assert.ok(filename)
+  const local = join(stored, filename.slice(0,-6),"local")
+  mkdirSync(local,{recursive:true})
+  const planPath = join(local,"orbit-plan.md")
+  writeFileSync(planPath,"# Проверка\n\n1. Проверить интерфейс.\n")
+  await control("openPlan")
+  const review = (await active.wait(x=>x.panel?.plan)).panel.plan
+  const detail = await control("review",{target:review.id})
+  assert.ok(detail.text.includes("интерфейс"))
+  assert.equal(detail.changed,false)
+  const save = detail.entries.find(o=>o.id==="save")
+  assert.equal(save?.disabled,false,save?.title)
+  const destination = join(project,save.title)
+  const saveRequest = {target:review.id,token:detail.token,choice:"save"}
+  await control("decidePlan",saveRequest)
+  for (let n=0;n<50 && !existsSync(destination);n++) await delay(50)
+  assert.match(readFileSync(destination,"utf8"),/Проверить интерфейс/)
+  await control("decidePlan",saveRequest,"stale")
+  writeFileSync(planPath,"# Изменённый план")
+  await control("decidePlan",{target:review.id,token:detail.token,choice:"execute"},"stale")
+  await control("decidePlan",{target:review.id,token:detail.token,choice:"refine",value:"Добавь тест"} )
+  await active.wait(x=>x.item?.body?.includes("Добавь тест"))
+  await delay(700)
+  console.log("Verified OMP model, effort, context, file search, Git diff, rename, ask, replay protection, history, plan saving and feedback.")
+}

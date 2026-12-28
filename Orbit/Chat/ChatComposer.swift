@@ -17,7 +17,7 @@ struct ChatComposer: View {
 
     private var listening: Bool { voice.recording || voice.starting || voice.finishing }
     private var shouldStop: Bool { chat.running && chat.run != nil && chat.draft.trim.isEmpty && chat.photo == nil }
-    private var sendEnabled: Bool { chat.canSend && !listening && !importing }
+    private var sendEnabled: Bool { chat.canSend && !listening && !importing && !chat.isShortcut }
 
     var body: some View {
         VStack(spacing: 6) {
@@ -38,6 +38,7 @@ struct ChatComposer: View {
             if !chat.approvals.isEmpty || chat.waiting {
                 if chat.pending != nil { ProgressView() }
             } else {
+                if chat.enhanced && !listening { ChatSuggestions(chat: chat) }
                 VStack(spacing: 4) {
                     if let bytes = chat.photo, let image = UIImage(data: bytes) {
                         attachment(image)
@@ -47,18 +48,32 @@ struct ChatComposer: View {
                         Text("Слишком длинное сообщение. Сократите его или отправьте частями.")
                             .font(.caption).foregroundStyle(.orange).padding(.horizontal, 12)
                     }
-                    HStack(alignment: .bottom, spacing: 2) {
-                        picker
-                        TextField("Сообщение OMP", text: $chat.draft, axis: .vertical)
-                            .lineLimit(1...6)
-                            .textFieldStyle(.plain)
-                            .focused($focused)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.sentences)
-                            .padding(.vertical, 11).padding(.horizontal, 1)
-                            .disabled(!chat.canCompose || listening)
-                            .accessibilityIdentifier("chatDraft")
-                        if !listening {
+                    TextField("Сообщение OMP", text: $chat.draft, axis: .vertical)
+                        .lineLimit(1...5)
+                        .textFieldStyle(.plain)
+                        .focused($focused)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.sentences)
+                        .padding(.top, 10).padding(.bottom, 1).padding(.horizontal, 13)
+                        .disabled(!chat.canCompose || listening)
+                        .accessibilityIdentifier("chatDraft")
+                    if !listening {
+                        HStack(spacing: 0) {
+                            picker
+                            if chat.enhanced {
+                                Menu {
+                                    Button("Упомянуть файл", systemImage: "at") { chat.show(.files) }
+                                    Button("Изменения Git", systemImage: ChatPane.changes.icon) { chat.show(.changes) }
+                                    Divider()
+                                    Button("Команды чата", systemImage: "command") { chat.show(.help) }
+                                    Button("Новый диалог", systemImage: "square.and.pencil") { chat.show(.sessions, new: true) }
+                                } label: {
+                                    Image(systemName: "plus.circle").font(.system(size: 20, weight: .medium))
+                                        .foregroundStyle(Color.action).frame(width: 40, height: 44)
+                                }.accessibilityLabel("Действия").accessibilityIdentifier("chatTools")
+                                modelButton
+                            }
+                            Spacer(minLength: 0)
                             mic
                             sendButton
                         }
@@ -90,6 +105,9 @@ struct ChatComposer: View {
             }
         }
         .onChange(of: focused) { if focused { scroll() } }
+        .onChange(of: chat.sheet) { _, sheet in
+            if sheet != nil { focused = false; voice.stop() }
+        }
         .onChange(of: voice.error) {
             guard let issue = voice.error else { return }
             chat.notice = issue
@@ -124,6 +142,20 @@ struct ChatComposer: View {
         guard sendEnabled else { return }
         chat.submit()
         scroll()
+    }
+
+    private var modelButton: some View {
+        Button { chat.show(.models) } label: {
+            HStack(spacing: 4) {
+                Text(chat.model.isEmpty ? "Модель" : chat.model)
+                    .lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+            }
+            .font(.footnote.weight(.medium)).foregroundStyle(.secondary)
+            .padding(.horizontal, 9).frame(height: 31)
+            .background(Color.secondary.opacity(0.09), in: Capsule())
+            .frame(height: 44).contentShape(Rectangle())
+        }.accessibilityIdentifier("chatModel")
     }
 
     private var picker: some View {

@@ -33,7 +33,7 @@ struct ChatApproval: Codable, Identifiable, Equatable, Sendable {
 }
 
 struct ChatPacket: Decodable, Sendable {
-    enum Kind: String, Decodable { case ready, state, item, page, ack, error }
+    enum Kind: String, Decodable { case ready, state, item, page, ack, error, result }
     let type: Kind
     var epoch: UUID?
     var workspace: UUID?
@@ -48,10 +48,12 @@ struct ChatPacket: Decodable, Sendable {
     var approvals: [ChatApproval]?
     var ticket: UUID?
     var code: String?
+    var panel: ChatPanel?
+    var payload: ChatPage?
 }
 
 struct ChatRequest: Encodable, Sendable {
-    enum Action: String, Encodable { case send, stop, approve, older, ping }
+    enum Action: String, Encodable { case send, stop, approve, older, ping, control }
     let op: Action
     let epoch: UUID
     var ticket = UUID()
@@ -63,6 +65,13 @@ struct ChatRequest: Encodable, Sendable {
     var run: UUID?
     var approval: String?
     var choice: String?
+    var command: String?
+    var target: String?
+    var value: String?
+    var offset: Int?
+    var answers: [ChatAnswer]?
+    var token: String?
+    var role: String?
 
     static let photoLimit = 2_500_000
     static let textLimit = 32_000

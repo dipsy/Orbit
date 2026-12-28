@@ -13,7 +13,7 @@ node -e 'if (Number(process.versions.node.split(".")[0]) < 20) process.exit(1)' 
 root="$HOME/.local/lib/orbit-chat"
 extensions="$HOME/.omp/agent/extensions"
 entry="$extensions/orbit-chat.ts"
-modules="protocol.mjs transcript.mjs session.mjs extension.mjs connect.mjs"
+modules="protocol.mjs transcript.mjs session.mjs extension.mjs connect.mjs project.mjs controls.mjs reviews.mjs status.mjs"
 for file in $modules; do node --check "$file"; done
 if [ -L "$root" ] || [ -L "$extensions" ] || [ -L "$entry" ]; then
     echo "Unexpected symbolic link in the extension path." >&2

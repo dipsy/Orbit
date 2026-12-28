@@ -1,6 +1,13 @@
 import Foundation
 import Observation
 
+struct ChatDraft {
+    let saved = Date()
+    let text: String
+    let photo: Data?
+    let epoch: UUID
+}
+
 @MainActor @Observable
 final class ChatStore {
     enum Phase: Equatable {
@@ -9,6 +16,12 @@ final class ChatStore {
 
     let workspace: Workspace
     var terminal = false
+    var sheet: ChatPane?
+    var pickingNew = false
+    var mention: String?
+    private(set) var panel: ChatPanel?
+    private(set) var changing = false
+    @ObservationIgnored private let rpc = ChatRPC()
     var draft = ""
     var photo: Data?
     var notice: String?
@@ -37,8 +50,19 @@ final class ChatStore {
 
     init(workspace: Workspace) { self.workspace = workspace }
 
+    var currentDraft: ChatDraft? {
+        guard pending == nil, let epoch, !draft.isEmpty || photo != nil else { return nil }
+        return ChatDraft(text: draft, photo: photo, epoch: epoch)
+    }
+
+    func restore(_ value: ChatDraft) {
+        epoch = value.epoch
+        draft = value.text
+        photo = value.photo
+    }
+
     var online: Bool { phase == .online }
-    var canCompose: Bool { online && pending == nil && !waiting && approvals.isEmpty }
+    var canCompose: Bool { online && !changing && pending == nil && !waiting && approvals.isEmpty }
     var canSend: Bool {
         canCompose && (photo != nil || !draft.trim.isEmpty) && draft.utf8.count <= ChatRequest.textLimit
     }
@@ -77,6 +101,9 @@ final class ChatStore {
 
     func pause() {
         generation = UUID()
+        rpc.cancel()
+        sheet = nil
+        changing = false
         link?.close()
         link = nil
         heartbeat?.cancel()
@@ -105,6 +132,8 @@ final class ChatStore {
             }
             if let epoch, epoch != origin {
                 clearPending()
+                sheet = nil
+                rpc.cancel()
                 draft = ""
                 photo = nil
                 queued = false
@@ -125,6 +154,7 @@ final class ChatStore {
         guard online, origin == epoch else { return }
         switch frame.type {
         case .state: updateState(frame)
+        case .result: rpc.receive(frame)
         case .item:
             guard let item = frame.item else { return }
             if let index = rows.lastIndex(where: { $0.id == item.id }) {
@@ -169,12 +199,38 @@ final class ChatStore {
     }
 
     private func updateState(_ frame: ChatPacket) {
+        panel = frame.panel
         model = frame.model ?? ""
         running = frame.running == true
         run = frame.run
         waiting = frame.waiting == true
         approvals = frame.approvals ?? []
         if !running { queued = false }
+    }
+
+    var enhanced: Bool { (panel?.version ?? 0) >= 2 }
+    var displayTitle: String {
+        guard let title = panel?.title, !title.trim.isEmpty else { return workspace.name }
+        return title
+    }
+
+    func request(_ command: String, target: String? = nil, value: String? = nil, offset: Int? = nil,
+                 choice: String? = nil, answers: [ChatAnswer]? = nil, token: String? = nil,
+                 role: String? = nil, change: Bool = false) async throws -> ChatPage {
+        guard online, let link, let epoch else { throw ChatProblem(code: "offline") }
+        guard enhanced else { throw ChatProblem(code: "version") }
+        let start = generation
+        if change {
+            guard !changing, pending == nil else { throw ChatProblem(code: "busy") }
+            changing = true
+        }
+        defer { if change && generation == start { changing = false } }
+        let packet = ChatRequest(op: .control, epoch: epoch, choice: choice, command: command,
+                                 target: target, value: value, offset: offset, answers: answers, token: token, role: role)
+        let page = try await rpc.send(packet, on: link)
+        guard start == generation && epoch == self.epoch else { throw ChatProblem(code: "changed") }
+        try Task.checkCancellation()
+        return page
     }
 
     func previousPage() {
