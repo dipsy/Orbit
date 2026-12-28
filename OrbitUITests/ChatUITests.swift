@@ -162,6 +162,15 @@ extension OrbitUITests {
         app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
     }
 
+    private func confirmInPicker(_ button: XCUIElement) {
+        // The iPad document browser can report a hittable button before finishing its layout.
+        for _ in 0..<2 where button.exists {
+            XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 6))
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            if button.waitForNonExistence(timeout: 4) { return }
+        }
+    }
+
     private func saveDocumentForChat() throws -> String {
         try open(true)
         login("Files")
@@ -176,7 +185,7 @@ extension OrbitUITests {
         tapButton("exportFile")
         let save = fileButton(["Save", "Сохранить"])
         XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 10))
-        save.tap()
+        confirmInPicker(save)
         XCTAssertTrue(app.buttons["exportFile"].wait(for: \.label, toEqual: "Saved to Files", timeout: 15))
         app.terminate()
         return name
@@ -191,11 +200,18 @@ extension OrbitUITests {
         snapshot("Add to chat")
         tapButton("pickChatDocuments")
         let source = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", name)).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 12))
-        source.tap()
-        let choose = fileButton(["Open", "Открыть", "Select", "Выбрать"])
-        if choose.waitForExistence(timeout: 3) { choose.tap() }
+        XCTAssertTrue(source.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        let choose = fileButton(["Open", "Открыть"])
         let remove = app.buttons["removeDocument." + name]
+        source.tap()
+        if choose.waitForExistence(timeout: 3) {
+            if !choose.wait(for: \.isEnabled, toEqual: true, timeout: 3), source.isHittable, !remove.exists {
+                source.coordinate(withNormalizedOffset: CGVector(dx: 0.50, dy: 0.32)).tap()
+            }
+            if !remove.exists {
+                confirmInPicker(choose)
+            }
+        }
         XCTAssertTrue(remove.waitForExistence(timeout: 10))
         snapshot("File in draft")
         tapButton("previewDocument." + name)
