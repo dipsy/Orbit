@@ -119,6 +119,12 @@ extension OrbitUITests {
         let feedback = app.descendants(matching: .any)["planFeedback"].firstMatch
         XCTAssertTrue(feedback.waitForExistence(timeout: 5))
         snapshot("OMP plan")
+        let execute = app.buttons["review.execute"]
+        XCTAssertTrue(execute.waitForExistence(timeout: 5))
+        execute.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5)).tap()
+        let cancel = app.alerts.buttons["Отмена"]
+        XCTAssertTrue(cancel.waitForExistence(timeout: 5))
+        cancel.tap()
         tapButton("review.save")
         let save = app.alerts.buttons["Сохранить"]
         XCTAssertTrue(save.waitForExistence(timeout: 5))

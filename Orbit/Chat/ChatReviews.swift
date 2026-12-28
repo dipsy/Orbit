@@ -169,9 +169,12 @@ struct ChatPlanReview: View {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(name(option.id)).fontWeight(.medium).foregroundStyle(Color.action)
                                         Text(verbatim: option.title).font(.caption).foregroundStyle(.secondary)
-                                    }.padding(.vertical, 3)
+                                    }
+                                    .padding(.vertical, 3)
+                                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                    .contentShape(Rectangle())
                                 }
-                                .buttonStyle(.plain).disabled(option.disabled == true || chat.changing || (option.id == "save" && saved))
+                                .disabled(option.disabled == true || chat.changing || (option.id == "save" && saved))
                                 .accessibilityIdentifier("review." + option.id)
                             }
                             if saved { Label("Запрос на сохранение отправлен", systemImage: "checkmark.circle").foregroundStyle(.green) }
