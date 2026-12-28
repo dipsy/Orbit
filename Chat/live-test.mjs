@@ -22,6 +22,12 @@ const name = "orbit-" + workspace
 let called = 0
 let receivedPhoto = false
 const controls = process.argv.includes("--controls")
+const documents = process.argv.includes("--documents")
+const batch = randomUUID()
+const file = {bytes:0,name:"Отчёт за май.csv",path:"~/.orbit-chat/attachments/"+batch+"/1-Отчёт_за_май.csv"}
+const marker = randomUUID()
+let sawFile = false
+let readFile = false
 let answered = false
 const server = createServer(async (req,res) => {
   if (!req.url.endsWith("/chat/completions")) { res.writeHead(404); res.end(); return }
@@ -37,6 +43,16 @@ const server = createServer(async (req,res) => {
     id:"local",object:"chat.completion.chunk",created:1,model:"fixture",
     choices:[{index:0,delta,finish_reason}],
   }) + "\n\n")
+  if (documents && called===1) {
+    const user = JSON.stringify(request.messages.filter(m=>m.role==="user"))
+    sawFile = user.includes(file.path) && !user.includes(marker)
+    chunk({role:"assistant",tool_calls:[{index:0,id:"read_file",type:"function",
+      function:{name:"read",arguments:JSON.stringify({path:file.path})}}]})
+    chunk({},"tool_calls")
+    res.end("data: [DONE]\n\n")
+    return
+  }
+  if (documents && called>1) readFile ||= request.messages.some(m=>m.role==="tool" && JSON.stringify(m).includes(marker))
   if (controls && called===1) {
     const html = '<form><p>Выбери тему</p><label><input name="theme" type="radio" checked value="light">Светлая</label>' +
       '<label><input name="theme" type="radio" value="dark">Тёмная</label><label>Комментарий<textarea name="note"></textarea></label></form>'
@@ -48,7 +64,7 @@ const server = createServer(async (req,res) => {
   if (controls && called>=2) {
     answered ||= request.messages.some(m=>m.role==="user" && JSON.stringify(m).includes("Тёмная") && JSON.stringify(m).includes("Оставь тени"))
   }
-  if (!controls && (called === 2 || called === 4)) {
+  if (!controls && !documents && (called === 2 || called === 4)) {
     const path = called === 2 ? "result.txt" : "denied.txt"
     chunk({role:"assistant",tool_calls:[{index:0,id:"write_sample"+called,type:"function",
       function:{name:"write",arguments:JSON.stringify({path,content:"local test"})}}]})
@@ -118,7 +134,30 @@ try {
   const active = client()
   const hello = await active.wait(e=>e.type==="ready")
   assert.equal(hello.workspace,workspace)
-  if (controls) {
+  if (documents) {
+    const data = Buffer.from("Проверка,Номер\nOrbit,"+marker+"\n")
+    file.bytes = data.length
+    mkdirSync(join(root,".orbit-chat/attachments",batch),{recursive:true,mode:0o700})
+    writeFileSync(join(root,file.path.slice(2)),data,{flag:"wx",mode:0o600})
+    const text = "Прочти таблицу\n\nВложения Orbit на Mac (пути для чтения в поле path)\n"+JSON.stringify([file])
+    active.write({op:"send",epoch:hello.epoch,ticket:randomUUID(),issued:Math.floor(Date.now()/1000),text})
+    await active.wait(e=>e.code==="accepted")
+    const first = await active.wait(e=>e.approvals?.length || e.item?.kind==="assistant" && !e.item.live)
+    if (first.approvals?.length) {
+      const approval = first.approvals[0]
+      assert.ok(approval.answerable)
+      active.write({op:"approve",epoch:hello.epoch,ticket:randomUUID(),issued:Math.floor(Date.now()/1000),
+        approval:approval.id,choice:"once"})
+    }
+    await active.wait(e=>e.item?.body==="Проверяю сессию." && !e.item.live)
+    assert.ok(sawFile,"Expected paths only before OMP reads the file")
+    assert.ok(readFile,"The local fixture did not receive the contents through OMP's read tool")
+    active.end()
+    const resumed = client()
+    const history = await resumed.wait(e=>e.type==="ready")
+    assert.ok(history.items.some(item=>item.kind==="user" && item.body===text))
+    console.log("Document paths reached OMP, the read tool retrieved the CSV and history retained the attachment.")
+  } else if (controls) {
     const {exercise} = await import("./live-controls.mjs")
     await exercise({active,hello,project,root,answered:()=>answered})
     active.end()

@@ -158,6 +158,67 @@ extension OrbitUITests {
     }
 
     #if targetEnvironment(simulator)
+    private func fileButton(_ names: [String]) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label IN %@", names)).firstMatch
+    }
+
+    private func saveDocumentForChat() throws -> String {
+        try open(true)
+        login("Files")
+        if app.secureTextFields["password"].exists && app.keyboards.firstMatch.exists { app.typeText("\n") }
+        tapButton("Trust and connect", timeout: 10)
+        tapButton("file.Projects", timeout: 12)
+        let project = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'file.OrbitDemo-'")).firstMatch
+        XCTAssertTrue(project.waitForExistence(timeout: 6))
+        let name = project.label
+        project.tap()
+        XCTAssertTrue(app.staticTexts["fileContents"].waitForExistence(timeout: 7))
+        tapButton("exportFile")
+        let save = fileButton(["Save", "Сохранить"])
+        XCTAssertTrue(save.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        save.tap()
+        XCTAssertTrue(app.buttons["exportFile"].wait(for: \.label, toEqual: "Saved to Files", timeout: 15))
+        app.terminate()
+        return name
+    }
+
+    func testChatDocumentPickerRoundTrip() throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["ORBIT_FILES_QA"] == "1",
+                          "Use a dedicated simulator for the system Files picker.")
+        let name = try saveDocumentForChat()
+        try openChat()
+        tapButton("chatTools")
+        snapshot("Add to chat")
+        tapButton("pickChatDocuments")
+        let source = app.cells.matching(NSPredicate(format: "identifier BEGINSWITH %@", name)).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 12))
+        source.tap()
+        let choose = fileButton(["Open", "Открыть", "Select", "Выбрать"])
+        if choose.waitForExistence(timeout: 3) { choose.tap() }
+        let remove = app.buttons["removeDocument." + name]
+        XCTAssertTrue(remove.waitForExistence(timeout: 10))
+        snapshot("File in draft")
+        tapButton("previewDocument." + name)
+        XCTAssertTrue(app.staticTexts["fileContents"].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.staticTexts["fileContents"].label.contains("Hello, Orbit!"))
+        tapButton("Done")
+        tapButton("chatSend")
+        XCTAssertTrue(app.buttons["sendDocuments"].waitForExistence(timeout: 6))
+        snapshot("Review documents")
+        tapButton("cancelDocumentReview")
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        tapButton("chatSend")
+        tapButton("sendDocuments")
+        let sent = app.descendants(matching: .any)["sentDocument." + name].firstMatch
+        XCTAssertTrue(sent.waitForExistence(timeout: 12))
+        XCTAssertFalse(remove.exists)
+        XCTAssertTrue(app.staticTexts["Готово. Проект восстановлен."].firstMatch.waitForExistence(timeout: 8))
+        snapshot("Document sent")
+        tapButton("Back to workspaces")
+        tapButton("workspace.Oh My Pi 1")
+        XCTAssertTrue(sent.waitForExistence(timeout: 8))
+    }
+
     private func enableChatAlerts() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["ORBIT_ALERT_QA"] == "1",
                           "Only grant notifications in a dedicated simulator.")

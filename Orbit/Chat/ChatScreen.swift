@@ -109,7 +109,7 @@ struct ChatScreen: View {
                 transcript
                 VStack(spacing: 0) {
                     ChatApprovalBar(chat: chat, host: session.mac.name, showTerminal: terminal)
-                    ChatComposer(chat: chat) { jump += 1 }
+                    ChatComposer(chat: chat, host: session.mac.name) { jump += 1 }
                 }
                 .padding(.horizontal, 12).padding(.bottom, 7).padding(.top, 7)
                 .frame(maxWidth: 780)
@@ -203,7 +203,7 @@ struct ChatScreen: View {
             Text("Oh My Pi").font(.title2.bold())
             Label(chat.workspace.directory, systemImage: "folder")
                 .font(.footnote.monospaced()).lineLimit(2).truncationMode(.middle)
-            Text("Задайте вопрос об этом проекте или прикрепите снимок экрана.")
+            Text("Задайте вопрос о проекте или прикрепите файлы через «+».")
                 .font(.subheadline).frame(maxWidth: 278).padding(.top, 3)
         }
         .foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -247,10 +247,11 @@ struct ChatScreen: View {
             } action: { _, bottom in
                 atBottom = bottom
                 if bottom { follow = true }
+                else if follow { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { follow = false }
-                if phase == .idle { follow = atBottom }
+                if phase == .idle && !follow { follow = atBottom }
             }
             .overlay(alignment: .bottomTrailing) {
                 if !atBottom {

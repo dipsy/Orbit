@@ -4,6 +4,7 @@ import AVFoundation
 
 struct ChatComposer: View {
     @Bindable var chat: ChatStore
+    let host: String
     let scroll: () -> Void
     @Environment(\.scenePhase) private var phase
     @FocusState private var focused: Bool
@@ -14,9 +15,12 @@ struct ChatComposer: View {
     @State private var stopTarget: UUID?
     @State private var confirmQueue = false
     @State private var confirmImage = false
+    @State private var picking = false
+    @State private var pickerEpoch: UUID?
+    @State private var review: ChatFileConsent?
 
     private var listening: Bool { voice.recording || voice.starting || voice.finishing }
-    private var shouldStop: Bool { chat.running && chat.run != nil && chat.draft.trim.isEmpty && chat.photo == nil }
+    private var shouldStop: Bool { chat.running && chat.run != nil && chat.draft.trim.isEmpty && chat.photo == nil && chat.documents.items.isEmpty }
     private var sendEnabled: Bool { chat.canSend && !listening && !importing && !chat.isShortcut }
 
     var body: some View {
@@ -35,17 +39,20 @@ struct ChatComposer: View {
                 Label("Сообщение в очереди", systemImage: "clock")
                     .font(.caption).foregroundStyle(.secondary)
             }
+            if chat.documents.busy { ChatFileProgress(transfer: chat.documents) }
             if !chat.approvals.isEmpty || chat.waiting {
                 if chat.pending != nil { ProgressView() }
             } else {
                 if chat.enhanced && !listening { ChatSuggestions(chat: chat) }
                 VStack(spacing: 4) {
+                    if !chat.documents.items.isEmpty { ChatDocumentTray(chat: chat) }
                     if let bytes = chat.photo, let image = UIImage(data: bytes) {
                         attachment(image)
                     }
                     if listening { recording }
-                    if chat.draft.utf8.count > ChatRequest.textLimit {
-                        Text("Слишком длинное сообщение. Сократите его или отправьте частями.")
+                    if chat.documents.messageBytes(chat.draft) > ChatRequest.textLimit {
+                        Text(chat.documents.items.isEmpty ? "Слишком длинное сообщение. Сократите его или отправьте частями." :
+                             ChatDocumentIssue.tooLong.localizedDescription)
                             .font(.caption).foregroundStyle(.orange).padding(.horizontal, 12)
                     }
                     TextField("Сообщение OMP", text: $chat.draft, axis: .vertical)
@@ -60,19 +67,8 @@ struct ChatComposer: View {
                     if !listening {
                         HStack(spacing: 0) {
                             picker
-                            if chat.enhanced {
-                                Menu {
-                                    Button("Упомянуть файл", systemImage: "at") { chat.show(.files) }
-                                    Button("Изменения Git", systemImage: ChatPane.changes.icon) { chat.show(.changes) }
-                                    Divider()
-                                    Button("Команды чата", systemImage: "command") { chat.show(.help) }
-                                    Button("Новый диалог", systemImage: "square.and.pencil") { chat.show(.sessions, new: true) }
-                                } label: {
-                                    Image(systemName: "plus.circle").font(.system(size: 20, weight: .medium))
-                                        .foregroundStyle(Color.action).frame(width: 40, height: 44)
-                                }.accessibilityLabel("Действия").accessibilityIdentifier("chatTools")
-                                modelButton
-                            }
+                            actions
+                            if chat.enhanced { modelButton }
                             Spacer(minLength: 0)
                             mic
                             sendButton
@@ -90,6 +86,17 @@ struct ChatComposer: View {
             }
         }
         .buttonStyle(.plain)
+        .sheet(isPresented: $picking) {
+            SystemPicker(types: [.data], multiple: true) { urls in
+                picking = false
+                guard let pickerEpoch, phase != .background else { return }
+                chat.attach(urls, in: pickerEpoch)
+            }
+        }
+        .sheet(item: $review) { selection in
+            ChatFileReview(chat: chat, host: host, selection: selection, send: deliver)
+                .privateWhileInactive()
+        }
         .task(id: selected) {
             guard let selected else { return }
             let epoch = chat.epoch
@@ -117,7 +124,10 @@ struct ChatComposer: View {
         .onChange(of: phase) {
             if phase == .background || (voice.recording && phase != .active) { voice.stop() }
         }
-        .onChange(of: chat.epoch) { voice.stop(); selected = nil; importing = false }
+        .onChange(of: chat.epoch) {
+            voice.stop(); selected = nil; importing = false
+            review = nil; picking = false; pickerEpoch = nil
+        }
         .onChange(of: chat.canCompose) { if !chat.canCompose { voice.stop() } }
         .onDisappear { voice.stop(); importing = false; selected = nil }
         .alert("Остановить ответ OMP?", isPresented: $confirmStop) {
@@ -144,6 +154,28 @@ struct ChatComposer: View {
         scroll()
     }
 
+    private var actions: some View {
+        Menu {
+            Button("Прикрепить файлы", systemImage: "paperclip") {
+                focused = false
+                pickerEpoch = chat.epoch
+                picking = true
+            }.accessibilityIdentifier("pickChatDocuments")
+            if chat.enhanced {
+                Button("Файл из проекта", systemImage: "at") { chat.show(.files) }
+                Button("Изменения Git", systemImage: ChatPane.changes.icon) { chat.show(.changes) }
+                Divider()
+                Button("Команды чата", systemImage: "command") { chat.show(.help) }
+                Button("Новый диалог", systemImage: "square.and.pencil") { chat.show(.sessions, new: true) }
+            }
+        } label: {
+            Image(systemName: "plus.circle").font(.system(size: 20, weight: .medium))
+                .foregroundStyle(Color.action).frame(width: 40, height: 44)
+        }
+        .disabled(!chat.canCompose || importing)
+        .accessibilityLabel("Действия").accessibilityIdentifier("chatTools")
+    }
+
     private var modelButton: some View {
         Button { chat.show(.models) } label: {
             HStack(spacing: 4) {
@@ -155,7 +187,7 @@ struct ChatComposer: View {
             .padding(.horizontal, 9).frame(height: 31)
             .background(Color.secondary.opacity(0.09), in: Capsule())
             .frame(height: 44).contentShape(Rectangle())
-        }.accessibilityIdentifier("chatModel")
+        }.accessibilityIdentifier("chatModel").disabled(chat.documents.busy)
     }
 
     private var picker: some View {
@@ -187,6 +219,7 @@ struct ChatComposer: View {
     private var sendButton: some View {
         Button {
             if shouldStop { stopTarget = chat.run; confirmStop = true }
+            else if !chat.documents.items.isEmpty { focused = false; review = ChatFileConsent(chat) }
             else if chat.photo != nil { confirmImage = true }
             else if chat.running { confirmQueue = true }
             else { deliver() }
@@ -232,7 +265,7 @@ struct ChatComposer: View {
             Button { chat.photo = nil } label: {
                 Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(.secondary)
                     .frame(width: 44, height: 44)
-            }.accessibilityLabel("Удалить фото").disabled(chat.pending != nil)
+            }.accessibilityLabel("Удалить фото").disabled(!chat.canCompose)
         }.padding(.top, 5).padding(.leading, 5)
     }
 }

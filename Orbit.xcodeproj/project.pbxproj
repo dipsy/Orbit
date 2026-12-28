@@ -191,6 +191,10 @@
 		65660F24E6C85963D339B614 /* ChatPanelView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4351C95898D45F4ADA5E4B8B /* ChatPanelView.swift */; };
 		16224AB88DD2A89EDB5F19A1 /* ChatReviews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1D9C5EFB3DA5FF0F668D299 /* ChatReviews.swift */; };
 		DC77C8FD55BF8F183E22239C /* ChatShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 162AE3079B38AC726E8F6192 /* ChatShortcuts.swift */; };
+		05DB5379241FA3251C5FCB55 /* ChatDocuments.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A2189F10349F090D8603807 /* ChatDocuments.swift */; };
+		29C5CFE65B93552C5B3EF9A3 /* ChatFileTransfer.swift in Sources */ = {isa = PBXBuildFile; fileRef = FCF505E19CA5F90F58C177D9 /* ChatFileTransfer.swift */; };
+		E6DC1E5586FE7FDCC65F5C28 /* ChatFileViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D137165CD7331A7A8FE296 /* ChatFileViews.swift */; };
+		3DE8F2E00AEFD978F3A093C3 /* ChatDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4E800183760413E828DDCF4 /* ChatDocumentTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -430,6 +434,10 @@
 		4351C95898D45F4ADA5E4B8B /* ChatPanelView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPanelView.swift; sourceTree = "<group>"; };
 		A1D9C5EFB3DA5FF0F668D299 /* ChatReviews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatReviews.swift; sourceTree = "<group>"; };
 		162AE3079B38AC726E8F6192 /* ChatShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatShortcuts.swift; sourceTree = "<group>"; };
+		6A2189F10349F090D8603807 /* ChatDocuments.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDocuments.swift; sourceTree = "<group>"; };
+		FCF505E19CA5F90F58C177D9 /* ChatFileTransfer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFileTransfer.swift; sourceTree = "<group>"; };
+		75D137165CD7331A7A8FE296 /* ChatFileViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatFileViews.swift; sourceTree = "<group>"; };
+		C4E800183760413E828DDCF4 /* ChatDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatDocumentTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -484,6 +492,9 @@
 				4351C95898D45F4ADA5E4B8B /* ChatPanelView.swift */,
 				A1D9C5EFB3DA5FF0F668D299 /* ChatReviews.swift */,
 				162AE3079B38AC726E8F6192 /* ChatShortcuts.swift */,
+				6A2189F10349F090D8603807 /* ChatDocuments.swift */,
+				FCF505E19CA5F90F58C177D9 /* ChatFileTransfer.swift */,
+				75D137165CD7331A7A8FE296 /* ChatFileViews.swift */,
 				4ED0D309DE84A14C6FBA838B /* ChatVoice.swift */,
 			);
 			path = Chat;
@@ -585,6 +596,7 @@
 				4DC67B8BCF5C3D9B4990412B /* ServiceTests.swift */,
 				CC1765E072FC9D5B69614262 /* SessionLayoutTests.swift */,
 				73CD97C1A2250B372B2EEB7C /* ChatTests.swift */,
+				C4E800183760413E828DDCF4 /* ChatDocumentTests.swift */,
 				3A7EECA80705C90EFCFB3CCB /* SSHTests.swift */,
 				56182630E5E4E99B618F283B /* StatusTests.swift */,
 				A86ACC96314D203B0B4E561F /* WatchTests.swift */,
@@ -1038,6 +1050,9 @@
 				65660F24E6C85963D339B614 /* ChatPanelView.swift in Sources */,
 				16224AB88DD2A89EDB5F19A1 /* ChatReviews.swift in Sources */,
 				DC77C8FD55BF8F183E22239C /* ChatShortcuts.swift in Sources */,
+				05DB5379241FA3251C5FCB55 /* ChatDocuments.swift in Sources */,
+				29C5CFE65B93552C5B3EF9A3 /* ChatFileTransfer.swift in Sources */,
+				E6DC1E5586FE7FDCC65F5C28 /* ChatFileViews.swift in Sources */,
 				2F5BB71760422DF5F6E30F4E /* ChatVoice.swift in Sources */,
 				6B1491D5C247252429E75544 /* Console.swift in Sources */,
 				30EC09760FE4D534A4729D65 /* Design.swift in Sources */,
@@ -1144,6 +1159,7 @@
 				9D9CAF95F782C1AB1C214823 /* ProfileTests.swift in Sources */,
 				90D22972F35593E09A69AD30 /* ProjectTests.swift in Sources */,
 				AFDC5FCACD6F2232EEFDBB72 /* ChatTests.swift in Sources */,
+				3DE8F2E00AEFD978F3A093C3 /* ChatDocumentTests.swift in Sources */,
 				0329F429423B7F5772BB4A59 /* SSHTests.swift in Sources */,
 				06145EC0775DDB64AEE73D54 /* ScreenTests.swift in Sources */,
 				F15B96A9952BBEAD6DB64533 /* ServiceTests.swift in Sources */,
@@ -1328,7 +1344,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_NS_ASSERTIONS = NO;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
@@ -1521,7 +1537,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 23;
+				CURRENT_PROJECT_VERSION = 24;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;
 				ENABLE_TESTABILITY = YES;

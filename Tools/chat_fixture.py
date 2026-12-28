@@ -144,7 +144,10 @@ async def conversation(process, workspace):
             if run and request.get("queue"):
                 write("ack", code="queued", ticket=request["ticket"])
                 continue
-            if text == "drop-test":
+            if text.startswith("busy-documents\n\nВложения Orbit"):
+                write("ack", code="busy", ticket=request["ticket"])
+                continue
+            if text == "drop-test" or text.startswith("drop-documents\n\nВложения Orbit"):
                 process.exit(78)
                 return
             user = entry("user", text, images=int("photo" in request))

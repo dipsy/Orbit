@@ -5,6 +5,7 @@ struct ChatDraft {
     let saved = Date()
     let text: String
     let photo: Data?
+    let documents: [ChatDocument]
     let epoch: UUID
 }
 
@@ -15,6 +16,8 @@ final class ChatStore {
     }
 
     let workspace: Workspace
+    let documents = ChatFileTransfer()
+    @ObservationIgnored private weak var ssh: SSHConnection?
     var terminal = false
     var sheet: ChatPane?
     var pickingNew = false
@@ -51,25 +54,27 @@ final class ChatStore {
     init(workspace: Workspace) { self.workspace = workspace }
 
     var currentDraft: ChatDraft? {
-        guard pending == nil, let epoch, !draft.isEmpty || photo != nil else { return nil }
-        return ChatDraft(text: draft, photo: photo, epoch: epoch)
+        guard pending == nil, let epoch, !draft.isEmpty || photo != nil || !documents.items.isEmpty else { return nil }
+        return ChatDraft(text: draft, photo: photo, documents: documents.items, epoch: epoch)
     }
 
     func restore(_ value: ChatDraft) {
         epoch = value.epoch
         draft = value.text
         photo = value.photo
+        documents.restore(value.documents)
     }
 
     var online: Bool { phase == .online }
-    var canCompose: Bool { online && !changing && pending == nil && !waiting && approvals.isEmpty }
+    var canCompose: Bool { online && !changing && pending == nil && !waiting && approvals.isEmpty && !documents.busy }
     var canSend: Bool {
-        canCompose && (photo != nil || !draft.trim.isEmpty) && draft.utf8.count <= ChatRequest.textLimit
+        canCompose && (photo != nil || !documents.items.isEmpty || !draft.trim.isEmpty) && documents.messageBytes(draft) <= ChatRequest.textLimit
     }
 
     func connect(_ ssh: SSHConnection?) {
         guard let ssh else { fail("Нет активного подключения SSH."); return }
         pause()
+        self.ssh = ssh
         phase = .connecting
         let current = generation
         do {
@@ -101,6 +106,8 @@ final class ChatStore {
 
     func pause() {
         generation = UUID()
+        documents.cancel()
+        ssh = nil
         rpc.cancel()
         sheet = nil
         changing = false
@@ -132,6 +139,7 @@ final class ChatStore {
             }
             if let epoch, epoch != origin {
                 clearPending()
+                documents.restore([])
                 sheet = nil
                 rpc.cancel()
                 draft = ""
@@ -177,12 +185,13 @@ final class ChatStore {
             older = frame.more == true && !incoming.isEmpty
         case .ack:
             guard let ticket, frame.ticket == ticket, let action = pending else { return }
-            clearPending()
+            clearPending(discardFiles: ["busy", "expired", "waiting", "invalid", "stale", "rejected"].contains(frame.code ?? ""))
             switch frame.code {
             case "accepted", "queued":
                 if action == .send {
                     draft = ""
                     photo = nil
+                    documents.restore([])
                     queued = frame.code == "queued"
                 }
             case "stopping", "resolved": break
@@ -221,7 +230,7 @@ final class ChatStore {
         guard enhanced else { throw ChatProblem(code: "version") }
         let start = generation
         if change {
-            guard !changing, pending == nil else { throw ChatProblem(code: "busy") }
+            guard !changing, pending == nil, !documents.busy else { throw ChatProblem(code: "busy") }
             changing = true
         }
         defer { if change && generation == start { changing = false } }
@@ -245,9 +254,30 @@ final class ChatStore {
         }
     }
 
+    func attach(_ urls: [URL], in origin: UUID) {
+        guard !urls.isEmpty, epoch == origin, canCompose else { return }
+        notice = nil
+        documents.add(urls) { [weak self] issue in self?.notice = issue }
+    }
+
     func submit() {
         guard canSend, let epoch else { return }
-        transmit(ChatRequest(op: .send, epoch: epoch, text: draft, photo: photo, queue: running))
+        if documents.items.isEmpty {
+            transmit(ChatRequest(op: .send, epoch: epoch, text: draft, photo: photo, queue: running))
+            return
+        }
+        guard let ssh else { notice = ChatDocumentIssue.offline.localizedDescription; return }
+        notice = nil
+        let original = draft, image = photo, active = run, selected = panel?.selector
+        documents.upload(via: ssh, text: original) { [weak self] text in
+            guard let self else { return false }
+            guard self.canCompose, self.epoch == epoch, self.panel?.selector == selected,
+                  self.draft == original, self.photo == image, !self.running || (active != nil && self.run == active) else {
+                self.notice = ChatDocumentIssue.changed.localizedDescription
+                return false
+            }
+            return self.transmit(ChatRequest(op: .send, epoch: epoch, text: text, photo: image, queue: self.running))
+        } failure: { [weak self] issue in self?.notice = issue }
     }
 
     func stop(_ target: UUID?) {
@@ -264,17 +294,18 @@ final class ChatStore {
         transmit(ChatRequest(op: .approve, epoch: origin, approval: item.id, choice: allow ? "once" : "deny"))
     }
 
-    private func transmit(_ request: ChatRequest) {
-        guard online, let link, pending == nil else { return }
+    @discardableResult private func transmit(_ request: ChatRequest) -> Bool {
+        guard online, let link, pending == nil else { return false }
         notice = nil
         do { try link.send(request) }
-        catch { notice = "Не удалось отправить запрос."; return }
+        catch { notice = "Не удалось отправить запрос."; return false }
         ticket = request.ticket
         pending = request.op
         timeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(18)) } catch { return }
             self?.unknown()
         }
+        return true
     }
 
     private func unknown() {
@@ -282,7 +313,8 @@ final class ChatStore {
         notice = "Нет подтверждения. Проверьте диалог перед повторной отправкой."
     }
 
-    private func clearPending() {
+    private func clearPending(discardFiles: Bool = false) {
+        documents.resolve(discard: discardFiles)
         timeout?.cancel()
         timeout = nil
         ticket = nil

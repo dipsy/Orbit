@@ -214,3 +214,65 @@ struct SFTP: Sendable {
         }
     }
 }
+
+extension SFTP {
+    struct ChatUpload: Sendable {
+        fileprivate let service: SFTP
+        fileprivate let directory: String
+        fileprivate var written: [String] = []
+
+        // Before handoff only, undo the files created by this transfer in its exclusive directory.
+        func discard() async {
+            for path in written {
+                _ = try? await service.call(13, expecting: 101) { $0.put(path) }
+            }
+            _ = try? await service.call(15, expecting: 101) { $0.put(directory) }
+        }
+    }
+
+    private func chatDirectory(_ name: String, parent: String) async throws -> String {
+        let path = try RemoteItem.child(name, of: parent)
+        do { _ = try await info(path) }
+        catch FileIssue.missing {
+            do { try await makeDirectory(path) }
+            catch { guard (try? await info(path))?.folder == true else { throw error } }
+        }
+        guard try await info(path).folder, try await resolve(path) == path else { throw FileIssue.invalid }
+        return path
+    }
+
+    func uploadChatFiles(_ documents: [ChatDocument], id: UUID, progress: @escaping Progress) async throws -> ChatUpload {
+        guard !documents.isEmpty, documents.count <= ChatDocument.limit else { throw FileIssue.limit }
+        let total = documents.reduce(0) { $0 + $1.bytes }
+        guard total <= ChatDocument.capacity else { throw FileIssue.limit }
+        try Task.checkCancellation()
+        let chat = try await chatDirectory(".orbit-chat", parent: resolve("."))
+        let root = try await chatDirectory("attachments", parent: chat)
+        let directory = try RemoteItem.child(id.uuidString.lowercased(), of: root)
+        var result = ChatUpload(service: self, directory: directory)
+        try Task.checkCancellation()
+        try await makeDirectory(directory)
+        do {
+            var sent: UInt64 = 0
+            for (index, document) in documents.enumerated() {
+                try Task.checkCancellation()
+                let name = ChatFileReference.filename(document.name, index: index)
+                let target = try RemoteItem.child(name, of: directory)
+                let initial = sent
+                let local = try document.url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+                guard local.isRegularFile == true, local.isSymbolicLink != true,
+                      let size = local.fileSize, UInt64(size) == document.bytes else { throw FileIssue.changed }
+                try await upload(document.url, to: target) { count, _ in await progress(initial + count, total) }
+                result.written.append(target)
+                let entry = try await info(target)
+                guard entry.kind == .file, entry.size == document.bytes else { throw FileIssue.changed }
+                sent += document.bytes
+            }
+            try Task.checkCancellation()
+            return result
+        } catch {
+            await result.discard()
+            throw error
+        }
+    }
+}

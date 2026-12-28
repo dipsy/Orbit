@@ -12,15 +12,23 @@ struct ChatRow: View, Equatable {
     }
 
     private var outgoing: some View {
-        HStack(alignment: .bottom, spacing: 0) {
+        let message = ChatFileMessage.parse(item.body)
+        return HStack(alignment: .bottom, spacing: 0) {
             Spacer(minLength: 34)
             VStack(alignment: .trailing, spacing: 5) {
                 if let count = item.images, count > 0 {
                     Label(count == 1 ? "Фото" : "Фото · \(count)", systemImage: "photo.fill")
                         .font(.subheadline.weight(.medium))
                 }
-                if !item.body.isEmpty {
-                    Text(verbatim: item.body).lineSpacing(2).textSelection(.enabled)
+                ForEach(message.files) { file in
+                    ChatDocumentLabel(name: file.name, bytes: file.bytes, sent: true)
+                        .frame(maxWidth: 268, alignment: .leading)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 13))
+                        .accessibilityIdentifier("sentDocument." + file.name)
+                }
+                if !message.text.isEmpty {
+                    Text(verbatim: message.text).lineSpacing(2).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let date = item.date {
@@ -32,9 +40,16 @@ struct ChatRow: View, Equatable {
             .background(Color.orbit.gradient, in: UnevenRoundedRectangle(
                 topLeadingRadius: 21, bottomLeadingRadius: 21, bottomTrailingRadius: 6, topTrailingRadius: 21))
             .contextMenu {
-                if !item.body.isEmpty {
+                if !message.files.isEmpty {
+                    Button(message.files.count == 1 ? "Скопировать путь на Mac" : "Скопировать пути на Mac", systemImage: "folder") {
+                        let paths = message.files.map(\.path).joined(separator: "\n")
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": paths]],
+                            options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
+                    }
+                }
+                if !message.text.isEmpty {
                     Button("Скопировать", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.setItems([["public.utf8-plain-text": item.body]],
+                        UIPasteboard.general.setItems([["public.utf8-plain-text": message.text]],
                             options: [.localOnly: true, .expirationDate: Date().addingTimeInterval(120)])
                     }
                 }
