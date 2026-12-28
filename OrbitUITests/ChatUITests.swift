@@ -4,6 +4,9 @@ extension OrbitUITests {
     private func openChat() throws {
         try open(true)
         login("OMP")
+        if app.secureTextFields["password"].exists && app.keyboards.firstMatch.exists {
+            app.typeText("\n")
+        }
         guard app.buttons["Trust and connect"].waitForExistence(timeout: 10) else {
             snapshot("Trust prompt not available")
             XCTFail("Missing SSH confirmation. " + app.staticTexts.allElementsBoundByIndex.map(\.label).joined(separator: " "))
