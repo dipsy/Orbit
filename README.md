@@ -26,6 +26,7 @@ Start a build on your Mac, check its output on your phone and save the result to
 | [Connections](Docs/DashboardFolders.md) | Group Macs, servers and inference machines into folders. Choose a device icon, change the grid size and see which services respond. |
 | [Status widgets](Monitoring/README.md) | Pick a computer or folder for each widget. See recent CPU, memory and disk use, then open live readings over SSH. An optional private collector receives changes from each machine. |
 | [iPad and Apple Watch](Monitoring/README.md#ipad-and-apple-watch) | Compare machines in the iPad Activity sidebar or swipe through them on your paired Apple Watch. |
+| [Watch tasks for OMP](WatchTasks/README.md) | In this fork, choose a running Oh My Pi workspace, dictate a task on Apple Watch and review it before sending. Experimental. |
 | [Tailscale](Docs/Tailscale.md) | Import devices visible to a connected computer or use read-only API access. Choose which route Orbit tries first. |
 
 ## Build Orbit

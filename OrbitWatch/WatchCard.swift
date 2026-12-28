@@ -87,6 +87,11 @@ struct WatchDetails: View {
                 let state = device.reading?.presence(at: Date()) ?? .unknown
                 let values = device.reading?.current(at: Date())
                 List {
+                    NavigationLink {
+                        WatchComposer(host: device.id, name: device.name)
+                    } label: {
+                        Label("Задание OMP", systemImage: "mic.fill").foregroundStyle(.cyan)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Label(state.rawValue, systemImage: "circle.fill").foregroundStyle(state.watchTint)
                         if let date = values == nil ? device.reading?.checked : device.reading?.sampled {

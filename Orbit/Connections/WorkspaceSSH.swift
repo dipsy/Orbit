@@ -37,6 +37,7 @@ final class WorkspaceExec: ChannelInboundHandler {
     private let limit: Int
     private let promise: EventLoopPromise<Data>
     private var output = Data()
+    private var input: Data?
     private var status: Int?
     private var channel: Channel?
     private var finished = false
@@ -61,11 +62,17 @@ final class WorkspaceExec: ChannelInboundHandler {
         return result
     }
 
-    private static func execute(_ request: String, limit: Int, seconds: Int64, over parent: Channel) async throws -> Data {
+    static func watch(_ data: Data, over parent: Channel) async throws -> Data {
+        guard data.count <= 8000 else { throw WorkspaceError.tooLarge }
+        return try await execute("orbit-watch-v1", limit: 32768, seconds: 5, over: parent, input: data + Data([10]))
+    }
+
+    private static func execute(_ request: String, limit: Int, seconds: Int64, over parent: Channel, input: Data? = nil) async throws -> Data {
         let eventLoop = parent.eventLoop
         let promise = eventLoop.makePromise(of: Data.self)
         eventLoop.execute {
             let handler = WorkspaceExec(request, limit: limit, promise: promise)
+            handler.input = input
             let timeout = eventLoop.scheduleTask(in: .seconds(seconds)) {
                 handler.finish(.failure(WorkspaceError.timeout))
             }
@@ -112,6 +119,12 @@ final class WorkspaceExec: ChannelInboundHandler {
 
     func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
         switch event {
+        case is ChannelSuccessEvent:
+            if let input, !finished {
+                self.input = nil
+                let packet = SSHChannelData(type: .channel, data: .byteBuffer(ByteBuffer(bytes: input)))
+                context.channel.writeAndFlush(packet, promise: nil)
+            }
         case let exit as SSHChannelRequestEvent.ExitStatus: status = exit.exitStatus
         case is SSHChannelRequestEvent.ExitSignal: finish(.failure(WorkspaceError.unavailable))
         case is ChannelFailureEvent: finish(.failure(WorkspaceError.denied))

@@ -107,7 +107,16 @@ extension WatchSnapshot {
     nonisolated func session(_ session: WCSession, didReceiveMessageData messageData: Data,
                              replyHandler: @escaping (Data) -> Void) {
         Task { @MainActor in
-            guard messageData == Data([1]), let current = self.available else { replyHandler(Data()); return }
+            guard let current = self.available, current === session else { replyHandler(Data()); return }
+            if messageData != Data([1]) {
+                guard self.preference, let call = WatchTaskRequest.read(messageData) else {
+                    replyHandler(WatchTaskReply("disabled").encoded)
+                    return
+                }
+                let response = await WatchTaskRelay.shared.handle(call)
+                replyHandler(response.encoded)
+                return
+            }
             let refresh = self.preference && Date().timeIntervalSince(self.lastRequest) >= 30
             if refresh { self.lastRequest = .now }
             let feed = refresh ? await WidgetFeed.shared.latest() : nil

@@ -51,6 +51,11 @@ struct SettingsView: View {
                 NavigationLink("Terminal appearance") { AppearanceView() }
                 NavigationLink("Agent notifications") { AgentNotificationSettings() }
                 NavigationLink("Tern setup") { WorkspaceSetup() }
+                NavigationLink {
+                    WatchTaskSettings(library: library)
+                } label: {
+                    Label("Задания с часов", systemImage: "applewatch")
+                }
                 NavigationLink("SSH device key") { KeyView() }
             } header: { GroupTitle("SSH") }
             .orbitFormRows()
