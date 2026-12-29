@@ -5,6 +5,7 @@
 <p align="center">
   <a href="#build-orbit"><strong>Build Orbit</strong></a> &nbsp; · &nbsp;
   <a href="#connect-a-computer">Connect</a> &nbsp; · &nbsp;
+  <a href="#oh-my-pi-chat">Oh My Pi chat</a> &nbsp; · &nbsp;
   <a href="Docs/Guide.md">User guide</a>
 </p>
 
@@ -29,6 +30,14 @@ Start a build on your Mac, check its output on your phone and save the result to
 | [iPad and Apple Watch](Monitoring/README.md#ipad-and-apple-watch) | Compare machines in the iPad Activity sidebar or swipe through them on your paired Apple Watch. |
 | [Watch tasks for OMP](WatchTasks/README.md) | In this fork, choose a running Oh My Pi workspace, dictate a task on Apple Watch and review it before sending. Experimental. |
 | [Tailscale](Docs/Tailscale.md) | Import devices visible to a connected computer or use read-only API access. Choose which route Orbit tries first. |
+
+## Oh My Pi chat
+
+Why does an 8.42 km trail show up as 8,420 km? In this example, you attach `trail.csv` from Files and ask Oh My Pi to fix the units. Tap the ring to check token usage or open the Git diff to review the Swift changes.
+
+[![Orbit on iPhone showing an Oh My Pi chat with trail.csv attached, context usage at 42% and the Git diff for Trail.swift](Docs/OrbitChat.png)](Docs/OrbitChat.png)
+
+[Set up Oh My Pi chat on your Mac](Chat/README.md#set-up-the-mac-once)
 
 ## Build Orbit
 

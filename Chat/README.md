@@ -2,6 +2,8 @@
 
 Orbit opens **Oh My Pi** workspaces in chat on iPhone and iPad. The terminal button at the top switches to the same tmux pane. Tap the speech bubbles in the terminal to return. You can type a draft, switch views to check a command and pick up where you left off. Shell workspaces still open directly in the terminal.
 
+[![Orbit on iPhone showing an Oh My Pi chat with trail.csv attached, context usage at 42% and the Git diff for Trail.swift](../Docs/OrbitChat.png)](../Docs/OrbitChat.png)
+
 ## Set up the Mac once
 
 This version targets an Apple silicon Mac with Homebrew tmux at `/opt/homebrew/bin/tmux`, Node.js 20 or newer in the standard Homebrew or local path, and OMP with extension support. It was tested with Oh My Pi 19.8.15 and Node.js 26. The chat controls are in Russian.
