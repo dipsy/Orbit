@@ -70,7 +70,9 @@ Saving credentials is optional. Orbit stores saved logins and device keys in the
 
 ### Project notes
 
-The screenshots use simulator sessions and sample computers. The phone mockups show Orbit's actual interface. [Artwork preparation](Tools/prepare-icons.sh) uses icons available on the build Mac. Review artwork permissions before distributing a compiled app.
+The screenshots use simulator sessions and sample computers. The Oh My Pi walkthrough uses a demo build with English labels. The current app uses Russian labels for chat controls.
+
+[Artwork preparation](Tools/prepare-icons.sh) uses icons available on the build Mac. Review artwork permissions before distributing a compiled app.
 
 [Keyboard shortcuts](Docs/Keyboard.md) · [Test instructions](Docs/Guide.md#development) · [HarborBridge](Packages/HarborBridge/README.md) · [Third-party notices](Orbit/Acknowledgments.txt)
 

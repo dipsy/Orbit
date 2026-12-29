@@ -6,7 +6,9 @@ Orbit opens **Oh My Pi** workspaces in chat on iPhone and iPad. The terminal but
 
 ## Set up the Mac once
 
-This version targets an Apple silicon Mac with Homebrew tmux at `/opt/homebrew/bin/tmux`, Node.js 20 or newer in the standard Homebrew or local path, and OMP with extension support. It was tested with Oh My Pi 19.8.15 and Node.js 26. The chat controls are in Russian.
+This version targets an Apple silicon Mac with Homebrew tmux at `/opt/homebrew/bin/tmux`, Node.js 20 or newer in the standard Homebrew or local path, and OMP with extension support. It was tested with Oh My Pi 19.8.15 and Node.js 26.
+
+The screenshots use a demo build with English labels. The steps below use the Russian labels you'll see in the app.
 
 1. Set up [SSH in Orbit](../Docs/SSHTerminal.md) and verify the host key. Use the same account for OMP and the installation.
 2. From the root of this checkout on the Mac, run `sh Chat/install.sh`. The installer places [one entry point](orbit-chat.ts) in `~/.omp/agent/extensions` and nine modules in `~/.local/lib/orbit-chat`. It leaves SSH keys and OMP settings alone.
